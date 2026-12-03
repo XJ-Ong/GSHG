@@ -135,9 +135,9 @@ A hotel property within the GSHG group.
 
 ### 1.4 Assumptions and open questions
 
-| #   | Type                  | Item | Raised for (Q or entity) | Resolution |
-| --- | --------------------- | ---- | ------------------------ | ---------- |
-| 1.1 | Assumption / Question |      |                          |            |
+| #   | Type                  | Item                                                                                                                                                                                                                                   | Raised for (Q or entity) | Resolution |
+| --- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------- |
+| 1.1 | Assumption / Question | reservation belongs to exactly one hotel, so `Reservation.HotelID` is stored. Hotel-level reports (Q5, Q6, and Member 4's Q4 to Q6) group on the reservation directly instead of going through Room, which also works before a room is |                          |            |
 
 ### 1.5 Ideas parking lot (optional)
 
