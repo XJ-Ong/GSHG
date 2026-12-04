@@ -1,15 +1,19 @@
+
 USE GSHG;
 GO
 
 -- 1. HOTEL
-INSERT INTO HOTEL (HotelName, Address, City, Country, Phone, Email)
+INSERT INTO HOTEL
+    (HotelName, Address, City, Country, Phone, Email)
 VALUES
 ('GSHG Kuala Lumpur', '12 Jalan Sultan Ismail', 'Kuala Lumpur', 'Malaysia', '+603-2201-1000', 'kl@gshg.example'),
 ('GSHG Johor Bahru', '25 Jalan Wong Ah Fook', 'Johor Bahru', 'Malaysia', '+607-330-2000', 'jb@gshg.example');
 GO
 
+
 -- 2. ROOM_CATEGORY
-INSERT INTO ROOM_CATEGORY (CategoryName, MaxOccupancy, Description)
+INSERT INTO ROOM_CATEGORY
+    (CategoryName, MaxOccupancy, Description)
 VALUES
 ('Standard', 2, 'Standard room suitable for one or two guests'),
 ('Deluxe', 2, 'Larger room with upgraded facilities'),
@@ -17,8 +21,10 @@ VALUES
 ('Suite', 3, 'Premium suite with separate living area');
 GO
 
+
 -- 3. ROOM
-INSERT INTO ROOM (HotelID, RoomCategoryID, RoomNumber, FloorNumber, IsAccessible)
+INSERT INTO ROOM
+    (HotelID, RoomCategoryID, RoomNumber, FloorNumber, IsAccessible)
 VALUES
 (1, 1, '101', 1, 0),
 (1, 2, '201', 2, 1),
@@ -30,8 +36,12 @@ VALUES
 (2, 4, '404', 4, 0);
 GO
 
+
+
 -- 4. ROOM_RATE
-INSERT INTO ROOM_RATE (HotelID, RoomCategoryID, RateDate, NightlyRate)
+
+INSERT INTO ROOM_RATE
+    (HotelID, RoomCategoryID, RateDate, NightlyRate)
 VALUES
 (1, 1, '2026-10-01', 180.00),
 (1, 2, '2026-10-01', 260.00),
@@ -47,8 +57,12 @@ VALUES
 (2, 2, '2026-11-01', 240.00);
 GO
 
+
+
 -- 5. GUEST
-INSERT INTO GUEST (FirstName, LastName, DateOfBirth, Phone, Email, PassportNo)
+
+INSERT INTO GUEST
+    (FirstName, LastName, DateOfBirth, Phone, Email, PassportNo)
 VALUES
 ('Aiman', 'Rahman', '1998-04-12', '+6012-111-1001', 'aiman.rahman@example.com', 'A12345678'),
 ('Mei', 'Tan', '1995-08-23', '+6012-111-1002', 'mei.tan@example.com', 'B23456789'),
@@ -60,41 +74,70 @@ VALUES
 ('Adam', 'Wong', '1987-12-09', '+6012-111-1008', 'adam.wong@example.com', 'H89012345');
 GO
 
+
 -- 6. RATE_PLAN
 INSERT INTO RATE_PLAN
-(RatePlanName, CancellationHours, CancellationChargeRule, NoShowChargeRule, NoShowCharge)
+(
+    RatePlanName, CancellationHours, CancellationChargeRule,
+    NoShowChargeRule, NoShowCharge
+)
 VALUES
 ('Flexible', 48, 'No charge when cancelled at least 48 hours before check-in; otherwise first night charge', 'Charge first night', NULL),
 ('Non-refundable', 0, 'No refund after booking confirmation', 'Charge full stay', NULL),
 ('Corporate', 24, 'Charge 50 percent of first night when cancelled within 24 hours', 'Charge first night', 180.00);
 GO
 
+
 -- 7. RESERVATION
-INSERT INTO RESERVATION (GuestID, RatePlanID, ReservationDate, ReservationStatus)
+INSERT INTO RESERVATION
+(
+    GuestID, HotelID, RatePlanID, ReservationDate, ReservationStatus
+)
 VALUES
-(1, 1, '2026-09-20T10:15:00', 'Checked Out'), -- ReservationID 1
-(2, 1, '2026-10-15T14:30:00', 'Confirmed'),   -- ReservationID 2
-(3, 2, '2026-11-01T09:00:00', 'Cancelled'),   -- ReservationID 3
-(4, 1, '2026-09-25T16:20:00', 'No-show'),     -- ReservationID 4
-(5, 3, '2026-10-20T11:45:00', 'Checked Out'); -- ReservationID 5
+-- Original reservations
+(1, 1, 1, '2026-09-20T10:15:00', 'Checked Out'),
+(2, 2, 1, '2026-10-15T14:30:00', 'Confirmed'),
+(3, 1, 2, '2026-11-01T09:00:00', 'Cancelled'),
+(4, 2, 1, '2026-09-25T16:20:00', 'No-show'),
+(5, 2, 3, '2026-10-20T11:45:00', 'Checked Out'),
+(3, 1, 2, '2026-11-02T10:00:00', 'Confirmed'),
+
+-- Additional no-show reservations
+(6, 1, 1, '2026-12-01T09:00:00', 'No-show'),
+(8, 2, 1, '2026-10-10T10:00:00', 'Confirmed'),
+(6, 2, 1, '2026-09-28T09:00:00', 'No-show'),
+(8, 2, 1, '2026-10-28T09:00:00', 'No-show'),
+(1, 1, 1, '2026-11-20T09:00:00', 'No-show');
 GO
+
 
 -- 8. RESERVATION_ROOM
 INSERT INTO RESERVATION_ROOM
-(ReservationID, RoomID, RoomCategoryID, CheckInDate, CheckOutDate,
- ActualCheckIn, ActualCheckOut, RoomCharge, ExtraBedRequired,
- BabyCotRequired, RequiresAccessibleRoom)
+(
+    ReservationID, RoomID, RoomCategoryID, CheckInDate, CheckOutDate,
+    ActualCheckIn, ActualCheckOut, RoomCharge, ExtraBedRequired,
+    BabyCotRequired, RequiresAccessibleRoom
+)
 VALUES
+-- Original room assignments
 (1, 1, 1, '2026-10-05', '2026-10-08', '2026-10-05T14:10:00', '2026-10-08T11:00:00', 540.00, 0, 0, 0),
 (1, 2, 2, '2026-10-05', '2026-10-08', '2026-10-05T14:20:00', '2026-10-08T11:05:00', 780.00, 0, 0, 1),
 (2, 5, 1, '2026-12-10', '2026-12-12', NULL, NULL, 320.00, 0, 0, 0),
 (3, 3, 3, '2026-11-04', '2026-11-07', NULL, NULL, 1050.00, 1, 1, 0),
 (4, 6, 2, '2026-10-01', '2026-10-03', NULL, NULL, 460.00, 0, 0, 0),
-(5, 7, 3, '2026-10-25', '2026-10-27', '2026-10-25T15:00:00', '2026-10-27T10:30:00', 640.00, 1, 0, 1);
+(5, 7, 3, '2026-10-25', '2026-10-27', '2026-10-25T15:00:00', '2026-10-27T10:30:00', 640.00, 1, 0, 1),
+(6, 1, 1, '2026-11-07', '2026-11-09', NULL, NULL, 380.00, 0, 0, 0),
+(7, 2, 2, '2026-12-10', '2026-12-12', NULL, NULL, 550.00, 0, 0, 0),
+(8, 8, 4, '2026-10-20', '2026-10-22', NULL, NULL, 900.00, 0, 0, 0),
+(9, 5, 1, '2026-10-01', '2026-10-03', NULL, NULL, 300.00, 0, 0, 0),
+(10, 6, 2, '2026-11-01', '2026-11-03', NULL, NULL, 480.00, 0, 0, 0),
+(11, 3, 3, '2026-12-01', '2026-12-03', NULL, NULL, 700.00, 0, 0, 0);
 GO
 
+
 -- 9. ROOM_OCCUPANT
-INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID, GuestType)
+INSERT INTO ROOM_OCCUPANT
+    (ReservationRoomID, GuestID, GuestType)
 VALUES
 (1, 1, 'Adult'),
 (2, 1, 'Adult'),
@@ -103,34 +146,69 @@ VALUES
 (4, 3, 'Adult'),
 (4, 7, 'Child'),
 (5, 4, 'Adult'),
-(6, 5, 'Adult');
+(6, 5, 'Adult'),
+
+-- Additional occupants
+(7, 3, 'Adult'),
+(8, 6, 'Adult'),
+(9, 8, 'Adult'),
+(10, 6, 'Adult'),
+(11, 8, 'Adult'),
+(12, 1, 'Adult');
 GO
+
 
 -- 10. RESERVATION_CHANGE
 INSERT INTO RESERVATION_CHANGE
-(ReservationRoomID, ChangeDate, OriginalCheckInDate, OriginalCheckOutDate,
- NewCheckInDate, NewCheckOutDate, OriginalRoomCategoryID, NewRoomCategoryID, PriceDifference)
+(
+    ReservationRoomID, ChangeDate, OriginalCheckInDate,
+    OriginalCheckOutDate, NewCheckInDate, NewCheckOutDate,
+    OriginalRoomCategoryID, NewRoomCategoryID, PriceDifference
+)
 VALUES
+-- November change
 (3, '2026-11-10T12:00:00', '2026-12-08', '2026-12-10',
  '2026-12-10', '2026-12-12', 1, 1, 0.00),
+
+-- October change
 (6, '2026-10-22T09:30:00', '2026-10-24', '2026-10-26',
- '2026-10-25', '2026-10-27', 2, 3, 80.00);
+ '2026-10-25', '2026-10-27', 2, 3, 80.00),
+
+-- September change
+(7, '2026-09-25T10:00:00', '2026-11-05', '2026-11-07',
+ '2026-11-07', '2026-11-09', 1, 1, 0.00);
 GO
+
 
 -- 11. CANCELLATION
-INSERT INTO CANCELLATION (ReservationID, CancellationDate, CancellationReason, CancellationCharge)
+INSERT INTO CANCELLATION
+(
+    ReservationID, CancellationDate, CancellationReason,
+    CancellationCharge
+)
 VALUES
-(3, '2026-11-03T18:00:00', 'Change of travel plans', 350.00);
+(3, '2026-11-03T18:00:00', 'Change of travel plans', 350.00),
+(2, '2026-11-05T10:00:00', 'Change of travel plans', 0.00),
+(6, '2026-11-06T14:00:00', 'Unexpected personal circumstances', 0.00),
+(8, '2026-10-19T12:00:00', 'Change of travel plans', 0.00);
 GO
+
 
 -- 12. NO_SHOW
-INSERT INTO NO_SHOW (ReservationRoomID, NoShowDate, NoShowCharge)
+INSERT INTO NO_SHOW
+    (ReservationRoomID, NoShowDate, NoShowCharge)
 VALUES
-(5, '2026-10-02T12:00:00', 230.00);
+(5, '2026-10-02T12:00:00', 230.00),
+(8, '2026-12-10T12:00:00', 275.00),
+(10, '2026-10-01T12:00:00', 150.00),
+(11, '2026-11-01T12:00:00', 240.00),
+(12, '2026-12-01T12:00:00', 350.00);
 GO
 
+
 -- 13. SERVICE
-INSERT INTO SERVICE (ServiceName, ServiceType)
+INSERT INTO SERVICE
+    (ServiceName, ServiceType)
 VALUES
 ('Breakfast', 'Food and Beverage'),
 ('Airport Transfer', 'Transportation'),
@@ -138,8 +216,10 @@ VALUES
 ('Spa Treatment', 'Wellness');
 GO
 
+
 -- 14. HOTEL_SERVICE
-INSERT INTO HOTEL_SERVICE (HotelID, ServiceID, ChargingBasis, UnitPrice, IsActive)
+INSERT INTO HOTEL_SERVICE
+    (HotelID, ServiceID, ChargingBasis, UnitPrice, IsActive)
 VALUES
 (1, 1, 'Per Person', 35.00, 1),
 (1, 2, 'Per Reservation', 90.00, 1),
@@ -149,24 +229,32 @@ VALUES
 (2, 4, 'Per Person', 120.00, 1);
 GO
 
+
 -- 15. RESERVATION_SERVICE
 INSERT INTO RESERVATION_SERVICE
-(ReservationID, HotelServiceID, ReservationRoomID, Quantity, UnitPrice, ServiceCharge)
+(
+    ReservationID, HotelServiceID, ReservationRoomID,
+    Quantity, UnitPrice, ServiceCharge
+)
 VALUES
 (1, 1, 1, 2, 35.00, 70.00),
 (1, 2, NULL, 1, 90.00, 90.00),
 (5, 6, 6, 1, 120.00, 120.00);
 GO
 
+
 -- 16. EXTRA_ITEM
-INSERT INTO EXTRA_ITEM (ItemName, ItemType)
+INSERT INTO EXTRA_ITEM
+    (ItemName, ItemType)
 VALUES
 ('Extra Bed', 'Bedding'),
 ('Baby Cot', 'Bedding');
 GO
 
+
 -- 17. HOTEL_EXTRA_ITEM
-INSERT INTO HOTEL_EXTRA_ITEM (HotelID, ExtraItemID, AvailableQuantity, UnitCharge)
+INSERT INTO HOTEL_EXTRA_ITEM
+    (HotelID, ExtraItemID, AvailableQuantity, UnitCharge)
 VALUES
 (1, 1, 5, 50.00),
 (1, 2, 3, 20.00),
@@ -174,33 +262,47 @@ VALUES
 (2, 2, 2, 15.00);
 GO
 
+
 -- 18. RESERVATION_ROOM_EXTRA
-INSERT INTO RESERVATION_ROOM_EXTRA (ReservationRoomID, HotelExtraItemID, Quantity, UnitPrice)
+INSERT INTO RESERVATION_ROOM_EXTRA
+    (ReservationRoomID, HotelExtraItemID, Quantity, UnitPrice)
 VALUES
 (4, 1, 1, 50.00),
 (4, 2, 1, 20.00),
 (6, 3, 1, 45.00);
 GO
 
+
 -- 19. ROOM_MAINTENANCE
 INSERT INTO ROOM_MAINTENANCE
-(RoomID, MaintenanceStartDate, ExpectedCompletionDate, ActualCompletionDate,
- MaintenanceReason, MaintenanceStatus)
+(
+    RoomID, MaintenanceStartDate, ExpectedCompletionDate,
+    ActualCompletionDate, MaintenanceReason, MaintenanceStatus
+)
 VALUES
-(4, '2026-10-10T09:00:00', '2026-10-12T17:00:00', '2026-10-12T15:30:00', 'Air-conditioning repair', 'Completed'),
-(8, '2026-11-20T08:00:00', '2026-11-25T18:00:00', NULL, 'Bathroom pipe replacement', 'In Progress'),
-(3, '2026-09-01T09:00:00', '2026-09-02T17:00:00', '2026-09-02T16:00:00', 'Door lock replacement', 'Completed');
+(4, '2026-10-10T09:00:00', '2026-10-12T17:00:00',
+ '2026-10-12T15:30:00', 'Air-conditioning repair', 'Completed'),
+(8, '2026-11-20T08:00:00', '2026-11-25T18:00:00',
+ NULL, 'Bathroom pipe replacement', 'In Progress'),
+(3, '2026-09-01T09:00:00', '2026-09-02T17:00:00',
+ '2026-09-02T16:00:00', 'Door lock replacement', 'Completed');
 GO
 
+
 -- 20. BILL
-INSERT INTO BILL (ReservationID, BillDate, BillStatus)
+INSERT INTO BILL
+    (ReservationID, BillDate, BillStatus)
 VALUES
 (1, '2026-10-08T11:15:00', 'Paid'),
 (5, '2026-10-27T10:45:00', 'Partially Paid');
 GO
 
+
 -- 21. BILL_LINE
-INSERT INTO BILL_LINE (BillID, LineType, Description, Quantity, UnitPrice, LineAmount)
+INSERT INTO BILL_LINE
+(
+    BillID, LineType, Description, Quantity, UnitPrice, LineAmount
+)
 VALUES
 (1, 'Room', 'Standard room - 3 nights', 3, 180.00, 540.00),
 (1, 'Room', 'Deluxe room - 3 nights', 3, 260.00, 780.00),
@@ -212,8 +314,13 @@ VALUES
 (2, 'Extra Item', 'Extra bed', 1, 45.00, 45.00);
 GO
 
+
 -- 22. PAYMENT
-INSERT INTO PAYMENT (BillID, PaymentDate, PaymentAmount, PaymentMethod, PaymentType, ReferenceNo)
+INSERT INTO PAYMENT
+(
+    BillID, PaymentDate, PaymentAmount,
+    PaymentMethod, PaymentType, ReferenceNo
+)
 VALUES
 (1, '2026-10-05T10:00:00', 800.00, 'Credit Card', 'Payment', 'GSHG-PAY-1001'),
 (1, '2026-10-08T11:10:00', 680.00, 'Debit Card', 'Payment', 'GSHG-PAY-1002'),
@@ -221,7 +328,8 @@ VALUES
 (2, '2026-10-27T10:40:00', 50.00, 'Credit Card', 'Refund', 'GSHG-REF-1004');
 GO
 
---Preview the data
+
+-- PREVIEW THE DATA
 SELECT * FROM HOTEL;
 SELECT * FROM ROOM_CATEGORY;
 SELECT * FROM ROOM;
@@ -246,7 +354,8 @@ SELECT * FROM BILL_LINE;
 SELECT * FROM PAYMENT;
 GO
 
--- Verify row counts in all 22 tables
+
+-- VERIFY ROW COUNTS IN ALL 22 TABLES
 SELECT 'HOTEL' AS TableName, COUNT(*) AS TotalRows FROM HOTEL
 UNION ALL SELECT 'ROOM_CATEGORY', COUNT(*) FROM ROOM_CATEGORY
 UNION ALL SELECT 'ROOM', COUNT(*) FROM ROOM
