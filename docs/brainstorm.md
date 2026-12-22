@@ -129,15 +129,20 @@ A hotel property within the GSHG group.
 
 ### 1.3 Relationships
 
-| Entity A | Relationship (verb) | Entity B | Cardinality | Optionality | Needed by |
-| -------- | ------------------- | -------- | ----------- | ----------- | --------- |
-|          |                     |          |             |             |           |
+| Entity A     | Relationship (verb) | Entity B       | Cardinality | Optionality                                                                | Needed by      |
+| ------------ | ------------------- | -------------- | ----------- | -------------------------------------------------------------------------- | -------------- |
+| Hotel        | receives            | Reservation    | 1 : N       | Hotel has >= 0 Reservations; Reservation belongs to exactly 1 Hotel        | M1-Q2, Q5, Q6  |
+| Reservation  | contains            | RoomAssignment | 1 : N       | Reservation has >= 1 RoomAssignment; each belongs to exactly 1 Reservation | M1-Q1, Q2, Q4  |
+| Room         | is allocated in     | RoomAssignment | 1 : N       | Room has >= 0 RoomAssignments; a RoomAssignment has 0..1 Room (until assigned) | M1-Q1       |
+| RoomCategory | classifies          | RoomAssignment | 1 : N       | RoomAssignment books exactly 1 category                                    | M1-Q2, Q4, Q5  |
+| Room         | undergoes           | Maintenance    | 1 : N       | Room has >= 0 Maintenance periods                                          | M1-Q1          |
+
 
 ### 1.4 Assumptions and open questions
 
-| #   | Type                  | Item                                                                                                                                                                                                                                   | Raised for (Q or entity) | Resolution |
+| #   | Type                  | Item                                                                                    | Raised for (Q or entity) | Resolution |
 | --- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------- |
-| 1.1 | Assumption / Question | reservation belongs to exactly one hotel, so `Reservation.HotelID` is stored. Hotel-level reports (Q5, Q6, and Member 4's Q4 to Q6) group on the reservation directly instead of going through Room, which also works before a room is |                          |            |
+| 1.1 | Assumption | A reservation belongs to exactly one hotel, so `Reservation.HotelID` is stored. Hotel-level reports (Q5, Q6, and Member 4's Q4 to Q6) group on the reservation directly instead of going through Room, which also works before a room is assigned. | M1-Q5, M1-Q6, Reservation | Accepted. Final schema: `RESERVATION.HotelID`. A trigger checks that an assigned room belongs to the same hotel. |
 
 ### 1.5 Ideas parking lot (optional)
 
@@ -159,7 +164,24 @@ Free-form. Anything that is not an entity or attribute: potential constraints, p
 
 **Status:** `Done`
 
-> **Note on Final Schema Implementation:** In `schema/create_tables.sql`, the conceptual entity `RoomAssignment` is implemented as `RESERVATION_ROOM` (PK `ReservationRoomID`), and `RoomOccupant` is implemented as `ROOM_OCCUPANT` (PK `RoomOccupantID`, FKs `ReservationRoomID`, `GuestID`, and `GuestType`). Member 2's implementation scripts (`constraints/member2_constraint.sql`, `procedures/member2_procedure.sql`, `triggers/member2_trigger.sql`, `optimisation/member2_optimisation.sql`, and `queries/member2_queries.sql`) target this official merged schema.
+> **Mapping to the final schema (`schema/create_tables.sql`).** The sections below keep the
+> brainstorm names. The final tables differ as follows:
+>
+> | Brainstorm | Final schema |
+> |---|---|
+> | RoomAssignment (`RoomAssignmentID`) | `RESERVATION_ROOM` (`ReservationRoomID`) |
+> | RoomOccupant, `GuestType` | `ROOM_OCCUPANT`; no `GuestType`, age band derived from `DateOfBirth` and check-in date |
+> | Maintenance, `StartDate` | `ROOM_MAINTENANCE`, `MaintenanceStartDate` |
+> | OptionalService / Service | `SERVICE` + `HOTEL_SERVICE` (Option B) |
+> | `Reservation.CheckInDate`, `CheckOutDate`, `ActualCheckIn/Out` | on `RESERVATION_ROOM` (per room) |
+> | `Reservation.Status` / `ReservationStatus` | `RESERVATION.ReservationStatus` (5 values) |
+> | `BookingDateTime` / `ReservationDate` | `RESERVATION.ReservationDate` |
+> | Status `No-show` | status `Cancelled` plus a `NO_SHOW` row (per reservation) |
+> | `CheckInDeadline` | `HOTEL.CheckInDeadlineTime` |
+> | `RoomChargeAmount` / `RoomCharge` | `RESERVATION_ROOM.RoomCharge` (price snapshot) |
+> | `ServiceChargeAmount` / `ServiceCharge` | `RESERVATION_SERVICE.ServiceCharge` (computed: `Quantity * UnitPrice`) |
+> | `Reservation.DiscountAmount` | a `BILL_LINE` with `LineType = 'Discount'` |
+> | `Payment.ReservationID` | `PAYMENT.BillID`, reaching the reservation through `BILL` |
 
 ### 2.1 Question trace
 
@@ -276,15 +298,15 @@ _A hotel property within the GSHG group._
 
 ### 2.4 Assumptions and open questions
 
-| #   | Type       | Item                                                                                                                                                                                                        | Raised for (Q or entity)  | Resolution                                                                             |
-| --- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------- |
-| 2.1 | Assumption | Guest age is derived from `DateOfBirth` and `Reservation.CheckInDate` (or stay date), adhering to 3NF rather than storing a mutable `Age` column.                                                           | M2-Q2, M2-Q4, M2-Q5       | Accepted; age dynamically calculated in SQL queries / views                            |
-| 2.2 | Assumption | Occupant classification uses three bands: Adult (Age >= 18, the R9 adult-presence threshold), Child (Age 2..17, any non-adult non-infant minor), Infant (Age < 2, R10 free-if-no-extra-bed). R10's separate reduced-child-rate threshold (Age < 12) is surfaced as a distinct `ReducedRateChildCount` in M2-Q4/M2-Q5 rather than folded into the Child band, so both the R9 (18) and R10 (12/2) thresholds are represented. | M2-Q4, M2-Q5 | Handled via CASE expressions on derived age; billing rate bands owned by the rates member |
-| 2.3 | Assumption | A "completed stay" (M2-Q1) corresponds to `Reservation.Status = 'Checked Out'` (or `ActualCheckOutDateTime IS NOT NULL`). A stay counts for all registered occupants in `RoomOccupant`.                     | M2-Q1                     | Count distinct completed reservations per guest                                        |
-| 2.4 | Assumption | `MaxOccupancy` is primarily an attribute of `RoomCategory` (e.g. Standard: 2, Deluxe: 3, Family: 5), but physical rooms can inherit/adhere to their category limit.                                         | M2-Q3                     | Defined on RoomCategory; could optionally be placed on Room if individual rooms differ |
-| 2.5 | Assumption | Stays active on a given date (M2-Q5) are identified where `CheckInDate <= @TargetDate AND CheckOutDate > @TargetDate` and `Status IN ('Confirmed', 'Checked In', 'Checked Out')`. `Checked Out` is included so a target date inside a since-completed stay is still counted (a correct past-date census); cancelled/no-show reservations are excluded. | M2-Q5 | Accepted standard hotel night stay logic |
-| 2.6 | Assumption | For M2-Q7, the chosen extra query is: "Monthly room occupancy rate (%) and distinct guest count per hotel and room category for a specified month" (Occupied room-nights divided by available room-nights). | M2-Q7                     | Selected as standard high-value hospitality metric                                     |
-| 2.7 | Question   | Does `Reservation` also have a primary booker `GuestID` in addition to room occupants?                                                                                                                      | Reservation, RoomOccupant | Yes, booking contact guest on Reservation; all physical stayers in RoomOccupant        |
+| #   | Type       | Item                                                                                                                                                                                                                                                                                                                                                                                                                        | Raised for (Q or entity)  | Resolution                                                                                |
+| --- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
+| 2.1 | Assumption | Guest age is derived from `DateOfBirth` and `Reservation.CheckInDate` (or stay date), adhering to 3NF rather than storing a mutable `Age` column.                                                                                                                                                                                                                                                                           | M2-Q2, M2-Q4, M2-Q5       | Accepted; age dynamically calculated in SQL queries / views                               |
+| 2.2 | Assumption | Occupant classification uses three bands: Adult (Age >= 18, the R9 adult-presence threshold), Child (Age 2..17, any non-adult non-infant minor), Infant (Age < 2, R10 free-if-no-extra-bed). R10's separate reduced-child-rate threshold (Age < 12) is surfaced as a distinct `ReducedRateChildCount` in M2-Q4/M2-Q5 rather than folded into the Child band, so both the R9 (18) and R10 (12/2) thresholds are represented. | M2-Q4, M2-Q5              | Handled via CASE expressions on derived age; billing rate bands owned by the rates member |
+| 2.3 | Assumption | A "completed stay" (M2-Q1) corresponds to `Reservation.Status = 'Checked Out'` (or `ActualCheckOutDateTime IS NOT NULL`). A stay counts for all registered occupants in `RoomOccupant`.                                                                                                                                                                                                                                     | M2-Q1                     | Count distinct completed reservations per guest                                           |
+| 2.4 | Assumption | `MaxOccupancy` is primarily an attribute of `RoomCategory` (e.g. Standard: 2, Deluxe: 3, Family: 5), but physical rooms can inherit/adhere to their category limit.                                                                                                                                                                                                                                                         | M2-Q3                     | Defined on RoomCategory; could optionally be placed on Room if individual rooms differ    |
+| 2.5 | Assumption | Stays active on a given date (M2-Q5) are identified where `CheckInDate <= @TargetDate AND CheckOutDate > @TargetDate` and `Status IN ('Confirmed', 'Checked In', 'Checked Out')`. `Checked Out` is included so a target date inside a since-completed stay is still counted (a correct past-date census); cancelled/no-show reservations are excluded.                                                                      | M2-Q5                     | Accepted standard hotel night stay logic                                                  |
+| 2.6 | Assumption | For M2-Q7, the chosen extra query is: "Monthly room occupancy rate (%) and distinct guest count per hotel and room category for a specified month" (Occupied room-nights divided by available room-nights).                                                                                                                                                                                                                 | M2-Q7                     | Selected as standard high-value hospitality metric                                        |
+| 2.7 | Question   | Does `Reservation` also have a primary booker `GuestID` in addition to room occupants?                                                                                                                                                                                                                                                                                                                                      | Reservation, RoomOccupant | Yes, booking contact guest on Reservation; all physical stayers in RoomOccupant           |
 
 ### 2.5 Ideas parking lot (optional)
 
@@ -319,11 +341,11 @@ Fill the last two columns for every query before drawing entities.
 | Q           | Query (short)                                                                | Entities touched                                 | Attributes needed                                                                                                                                                                                                                   |
 | ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M3-Q1 (i)   | Regular and 10%-discounted Deluxe nightly rate at a hotel                    | Hotel, RoomCategory, RoomRate                    | Hotel.HotelID; RoomCategory.RoomCategoryID, CategoryName; RoomRate.HotelID, RoomCategoryID, RateDate, NightlyRate. DiscountedRate is calculated as NightlyRate × 0.90.                                                              |
-| M3-Q2 (ii)  | Services selected for a reservation, quantity, basis and charge              | Reservation, OptionalService, ReservationService | Reservation.ReservationID; OptionalService.OptionalServiceID, ServiceName, ChargingBasis; ReservationService.ReservationID, OptionalServiceID, Quantity, UnitPriceAtPurchase. ServiceChargeAmount = Quantity × UnitPriceAtPurchase. |
+| M3-Q2 (ii)  | Services selected for a reservation, quantity, basis and charge              | Reservation, OptionalService, ReservationService | Reservation.ReservationID; OptionalService.OptionalServiceID, ServiceName, ChargingBasis; ReservationService.ReservationID, OptionalServiceID, Quantity, UnitPrice. ServiceChargeAmount = Quantity × UnitPrice. |
 | M3-Q3 (iii) | Services never purchased                                                     | OptionalService, ReservationService              | OptionalService.OptionalServiceID, ServiceName; ReservationService.OptionalServiceID. Find services with no matching purchase.                                                                                                      |
-| M3-Q4 (iv)  | Breakfast package sales by hotel in a month                                  | Hotel, OptionalService, ReservationService       | Hotel.HotelID, HotelName; OptionalService.OptionalServiceID, HotelID, ServiceName, ServiceType; ReservationService.OptionalServiceID, PurchasedDateTime, Quantity, UnitPriceAtPurchase. Sum calculated service charges.             |
-| M3-Q5 (v)   | Service revenue by hotel and service type, with subtotals                    | Hotel, OptionalService, ReservationService       | Hotel.HotelID, HotelName; OptionalService.OptionalServiceID, HotelID, ServiceType; ReservationService.OptionalServiceID, Quantity, UnitPriceAtPurchase. Sum calculated charges using ROLLUP or CUBE.                                |
-| M3-Q6 (vi)  | Five reservations with highest service charges in a date range               | Reservation, ReservationService                  | Reservation.ReservationID; ReservationService.ReservationID, PurchasedDateTime, Quantity, UnitPriceAtPurchase. Sum charges per reservation and show the top five.                                                                   |
+| M3-Q4 (iv)  | Breakfast package sales by hotel in a month                                  | Hotel, OptionalService, ReservationService       | Hotel.HotelID, HotelName; OptionalService.OptionalServiceID, HotelID, ServiceName, ServiceType; ReservationService.OptionalServiceID, PurchasedDateTime, Quantity, UnitPrice. Sum calculated service charges.             |
+| M3-Q5 (v)   | Service revenue by hotel and service type, with subtotals                    | Hotel, OptionalService, ReservationService       | Hotel.HotelID, HotelName; OptionalService.OptionalServiceID, HotelID, ServiceType; ReservationService.OptionalServiceID, Quantity, UnitPrice. Sum calculated charges using ROLLUP or CUBE.                                |
+| M3-Q6 (vi)  | Five reservations with highest service charges in a date range               | Reservation, ReservationService                  | Reservation.ReservationID; ReservationService.ReservationID, PurchasedDateTime, Quantity, UnitPrice. Sum charges per reservation and show the top five.                                                                   |
 | M3-Q7 (vii) | Extra query: average nightly rate by hotel and room category in a date range | Hotel, RoomCategory, RoomRate                    | Hotel.HotelID, HotelName; RoomCategory.RoomCategoryID, CategoryName; RoomRate.HotelID, RoomCategoryID, RateDate, NightlyRate. Calculate the average NightlyRate.                                                                    |
 
 ### 3.2 Entities and attributes
@@ -390,9 +412,9 @@ _One optional-service purchase attached to a reservation._
 | ReservationID        | INT            | FK -> Reservation.ReservationID         | M3-Q2, Q6             | Reservation that purchased the service.                                                              |
 | OptionalServiceID    | INT            | FK -> OptionalService.OptionalServiceID | M3-Q2, Q3, Q4, Q5     | Service purchased.                                                                                   |
 | Quantity             | INT            | -                                       | M3-Q2, Q4, Q5, Q6     | Number of chargeable units according to ChargingBasis.                                               |
-| UnitPriceAtPurchase  | DECIMAL(10,2)  | -                                       | M3-Q2, Q4, Q5, Q6     | Price charged per unit at purchase time, so later price changes do not alter past totals.            |
+| UnitPrice  | DECIMAL(10,2)  | -                                       | M3-Q2, Q4, Q5, Q6     | Price charged per unit at purchase time, so later price changes do not alter past totals.            |
 | PurchasedDateTime    | DATETIME       | -                                       | M3-Q4, Q6             | Used for monthly sales and date-range queries.                                                       |
-| ServiceChargeAmount  | DECIMAL(12,2)  | D                                       | M3-Q2, Q4, Q5, Q6     | Calculated as Quantity × UnitPriceAtPurchase; whether to store it is decided during the group merge. |
+| ServiceChargeAmount  | DECIMAL(12,2)  | D                                       | M3-Q2, Q4, Q5, Q6     | Calculated as Quantity × UnitPrice; whether to store it is decided during the group merge. |
 
 ### 3.3 Relationships
 
@@ -411,7 +433,7 @@ _One optional-service purchase attached to a reservation._
 | 3.1 | Assumption | The 10% promotion in Q1 is calculated from NightlyRate. It does not require a separate Promotion entity for this query.            | M3-Q1                    | Confirm during group merge.                                                                                                                                    |
 | 3.2 | Assumption | “Sold during a month” and the date range for top reservations refer to PurchasedDateTime.                                          | M3-Q4, Q6                | Confirm whether the group instead wants stay dates.                                                                                                            |
 | 3.3 | Assumption | Quantity means chargeable units: people, rooms or reservations, depending on ChargingBasis.                                        | M3-Q2                    | Confirm how multi-night services such as breakfast are counted. (Attribute use Quantity or headcount x DayAmount, e.g. 2 people x 3 days = 6 chargeable units) |
-| 3.4 | Question   | Member 5 uses a stored `ServiceChargeAmount`. This section calculates it from Quantity and UnitPriceAtPurchase.                    | ReservationService       | Agree on one approach during group merge.                                                                                                                      |
+| 3.4 | Question   | Member 5 uses a stored `ServiceChargeAmount`. This section calculates it from Quantity and UnitPrice.                    | ReservationService       | Agree on one approach during group merge.                                                                                                                      |
 | 3.5 | Question   | How will future RoomRate records be generated from weekday, weekend and holiday prices, and how far ahead will rates be available? | RoomRate, M3-Q1, M3-Q7   | Decide with the group during final design.                                                                                                                     |
 
 ### 3.5 Ideas parking lot (optional)
@@ -422,7 +444,7 @@ Free-form. Anything that is not an entity or attribute: potential constraints, p
 * `[procedure]` Consider a T-SQL stored procedure to generate future RoomRate records using agreed weekday, weekend and holiday prices.
 * `[trigger]` Consider preventing a reservation from purchasing an OptionalService offered by a different hotel.
 * `[other]` Agree with the group on how to handle cancelled or refunded service purchases in revenue reports. (Q4 & 5)
-* `[other]` The final booking design may need OptionalService.UnitPrice as the current listed price. When a service is purchased, its price could be copied to ReservationService.UnitPriceAtPurchase so later price changes do not alter old charges.
+* `[other]` The final booking design may need OptionalService.UnitPrice as the current listed price. When a service is purchased, its price could be copied to ReservationService.UnitPrice so later price changes do not alter old charges.
 
 <!-- SECTION 3 END -->
 
@@ -440,12 +462,12 @@ Fill the last two columns for every query before drawing entities.
 
 | Q           | Query (short)                                                                                                               | Entities touched                                          | Attributes needed                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M4-Q1 (i)   | Reservations cancelled < 48h before check-in, with the applicable cancellation charge                                       | Reservation, Cancellation, ReservationRoom                | Reservation.ReservationID, Reservation.CheckInDate, Reservation.CheckInDeadline, Cancellation.CancellationDate, Cancellation.CancellationCharge, ReservationRoom.RoomCharge                                                                                                                                                                                                       |
+| M4-Q1 (i)   | Reservations cancelled < 48h before check-in, with the applicable cancellation charge                                       | Reservation, Cancellation, RoomAssignment                | Reservation.ReservationID, Reservation.CheckInDate, Reservation.CheckInDeadline, Cancellation.CancellationDate, Cancellation.CancellationCharge, RoomAssignment.RoomCharge                                                                                                                                                                                                       |
 | M4-Q2 (ii)  | Original and revised stay dates for reservations changed in a month                                                         | Reservation, ReservationChange                            | Reservation.ReservationID, ReservationChange.ChangeDate, ReservationChange.OriginalCheckInDate, ReservationChange.OriginalCheckOutDate, ReservationChange.NewCheckInDate, ReservationChange.NewCheckOutDate                                                                                                                                                                       |
 | M4-Q3 (iii) | Guests who have cancelled more than one reservation                                                                         | Guest, Reservation, Cancellation                          | Guest.GuestID, Guest.FirstName, Guest.LastName, Reservation.ReservationID, Reservation.GuestID, Cancellation.ReservationID, Cancellation.CancellationDate                                                                                                                                                                                                                         |
-| M4-Q4 (iv)  | No-shows per hotel in a date range, highest to lowest                                                                       | Hotel, Room, ReservationRoom, Reservation                 | Hotel.HotelID, Hotel.HotelName, Room.HotelID, ReservationRoom.RoomID, ReservationRoom.ReservationID, Reservation.ReservationID, Reservation.ReservationStatus, Reservation.CheckInDate, Reservation.CheckInDeadline                                                                                                                                                               |
-| M4-Q5 (v)   | Cancellation counts by hotel and month for a year, with subtotals and grand total (ROLLUP/CUBE)                             | Hotel, Room, ReservationRoom, Reservation, Cancellation   | Hotel.HotelID, Hotel.HotelName, Room.HotelID, ReservationRoom.RoomID, ReservationRoom.ReservationID, Reservation.ReservationID, Cancellation.ReservationID, Cancellation.CancellationDate                                                                                                                                                                                         |
-| M4-Q6 (vi)  | Hotel with highest cancellation rate in a year (state the formula). Note: brief's numbering reads 'vi. xxvii.', treat as Q6 | Hotel, Room, ReservationRoom, Reservation, Cancellation   | Hotel.HotelID, Hotel.HotelName, Room.HotelID, ReservationRoom.RoomID, ReservationRoom.ReservationID, Reservation.ReservationID, Reservation.CheckInDate, Cancellation.ReservationID, Cancellation.CancellationDate                                                                                                                                                                |
+| M4-Q4 (iv)  | No-shows per hotel in a date range, highest to lowest                                                                       | Hotel, Room, RoomAssignment, Reservation                 | Hotel.HotelID, Hotel.HotelName, Room.HotelID, RoomAssignment.RoomID, RoomAssignment.ReservationID, Reservation.ReservationID, Reservation.ReservationStatus, Reservation.CheckInDate, Reservation.CheckInDeadline                                                                                                                                                               |
+| M4-Q5 (v)   | Cancellation counts by hotel and month for a year, with subtotals and grand total (ROLLUP/CUBE)                             | Hotel, Room, RoomAssignment, Reservation, Cancellation   | Hotel.HotelID, Hotel.HotelName, Room.HotelID, RoomAssignment.RoomID, RoomAssignment.ReservationID, Reservation.ReservationID, Cancellation.ReservationID, Cancellation.CancellationDate                                                                                                                                                                                         |
+| M4-Q6 (vi)  | Hotel with highest cancellation rate in a year (state the formula). Note: brief's numbering reads 'vi. xxvii.', treat as Q6 | Hotel, Room, RoomAssignment, Reservation, Cancellation   | Hotel.HotelID, Hotel.HotelName, Room.HotelID, RoomAssignment.RoomID, RoomAssignment.ReservationID, Reservation.ReservationID, Reservation.CheckInDate, Cancellation.ReservationID, Cancellation.CancellationDate                                                                                                                                                                |
 | M4-Q7 (vii) | Extra query: changes, cancellations or no-shows                                                                             | Hotel, Room, Reservation, ReservationChange, Cancellation | Hotel.HotelID, Hotel.HotelName, Room.HotelID, Reservation.ReservationID, Reservation.ReservationStatus, Reservation.CheckInDate, ReservationChange.ChangeDate, ReservationChange.OriginalCheckInDate, ReservationChange.OriginalCheckOutDate, ReservationChange.NewCheckInDate, ReservationChange.NewCheckOutDate, Cancellation.CancellationDate, Cancellation.CancellationCharge |
 
 ## 4.2 Entities and Attributes
@@ -481,7 +503,7 @@ Fill the last two columns for every query before drawing entities.
 
 | Attribute      | Suggested type | Key | Needed by                        | Notes                                                                           |
 | -------------- | -------------- | --- | -------------------------------- | ------------------------------------------------------------------------------- |
-| RoomID         | INT            | PK  | ReservationRoom, RoomMaintenance | Unique room identifier                                                          |
+| RoomID         | INT            | PK  | RoomAssignment, RoomMaintenance | Unique room identifier                                                          |
 | HotelID        | INT            | FK  | M4-Q4, Q5, Q6, Q7                | References Hotel                                                                |
 | RoomCategoryID | INT            | FK  | RoomCategory, RoomRate           | References RoomCategory                                                         |
 | RoomNumber     | VARCHAR(10)    |     | Room                             | Room number within the hotel                                                    |
@@ -494,7 +516,7 @@ Fill the last two columns for every query before drawing entities.
 
 | Attribute      | Suggested type | Key | Needed by       | Notes                          |
 | -------------- | -------------- | --- | --------------- | ------------------------------ |
-| RoomRateID     | INT            | PK  | ReservationRoom | Unique room rate identifier    |
+| RoomRateID     | INT            | PK  | RoomAssignment | Unique room rate identifier    |
 | HotelID        | INT            | FK  | RoomRate        | References Hotel               |
 | RoomCategoryID | INT            | FK  | RoomRate        | References RoomCategory        |
 | RateDate       | DATE           |     | RoomRate        | Date on which the rate applies |
@@ -506,7 +528,7 @@ Fill the last two columns for every query before drawing entities.
 
 | Attribute   | Suggested type | Key | Needed by                            | Notes                                           |
 | ----------- | -------------- | --- | ------------------------------------ | ----------------------------------------------- |
-| GuestID     | INT            | PK  | M4-Q3, Reservation, ReservationGuest | Unique guest identifier                         |
+| GuestID     | INT            | PK  | M4-Q3, Reservation, RoomOccupant | Unique guest identifier                         |
 | FirstName   | VARCHAR(50)    |     | M4-Q3                                | Guest's first name                              |
 | LastName    | VARCHAR(50)    |     | M4-Q3                                | Guest's last name                               |
 | DateOfBirth | DATE           |     | Guest                                | Guest's date of birth; confirm whether required |
@@ -531,31 +553,31 @@ Fill the last two columns for every query before drawing entities.
 | ActualCheckIn     | DATETIME       |     | Reservation                   | Actual check-in date and time; NULL if not checked in        |
 | ActualCheckOut    | DATETIME       |     | Reservation                   | Actual check-out date and time; NULL if not checked out      |
 
-### Entity: ReservationRoom
+### Entity: RoomAssignment
 
 *Represents a room assigned to a reservation, including its rate and room-specific charges.*
 
 | Attribute         | Suggested type | Key | Needed by         | Notes                                       |
 | ----------------- | -------------- | --- | ----------------- | ------------------------------------------- |
-| ReservationRoomID | INT            | PK  | ReservationGuest  | Unique reservation-room record identifier   |
+| RoomAssignmentID | INT            | PK  | RoomOccupant  | Unique reservation-room record identifier   |
 | ReservationID     | INT            | FK  | M4-Q1, Q4, Q5, Q6 | References Reservation                      |
 | RoomID            | INT            | FK  | M4-Q4, Q5, Q6, Q7 | References Room                             |
-| RoomRateID        | INT            | FK  | ReservationRoom   | References RoomRate used for the booking    |
-| NumberOfNights    | INT            |     | ReservationRoom   | Number of nights booked                     |
+| RoomRateID        | INT            | FK  | RoomAssignment   | References RoomRate used for the booking    |
+| NumberOfNights    | INT            |     | RoomAssignment   | Number of nights booked                     |
 | RoomCharge        | DECIMAL(10,2)  |     | M4-Q1             | Room charge for the reservation-room record |
-| ExtraBedRequired  | BIT            |     | ReservationRoom   | Indicates whether an extra bed is required  |
-| BabyCotRequired   | BIT            |     | ReservationRoom   | Indicates whether a baby cot is required    |
+| ExtraBedRequired  | BIT            |     | RoomAssignment   | Indicates whether an extra bed is required  |
+| BabyCotRequired   | BIT            |     | RoomAssignment   | Indicates whether a baby cot is required    |
 
-### Entity: ReservationGuest
+### Entity: RoomOccupant
 
 *Associates guests with a specific room booking and identifies their role in that booking.*
 
 | Attribute          | Suggested type | Key | Needed by        | Notes                                               |
 | ------------------ | -------------- | --- | ---------------- | --------------------------------------------------- |
-| ReservationGuestID | INT            | PK  | ReservationGuest | Unique reservation-guest record identifier          |
-| ReservationRoomID  | INT            | FK  | ReservationGuest | References ReservationRoom                          |
-| GuestID            | INT            | FK  | ReservationGuest | References Guest                                    |
-| GuestType          | VARCHAR(10)    |     | ReservationGuest | Identifies the guest's role, such as Adult or Child |
+| RoomOccupantID | INT            | PK  | RoomOccupant | Unique reservation-guest record identifier          |
+| RoomAssignmentID  | INT            | FK  | RoomOccupant | References RoomAssignment                          |
+| GuestID            | INT            | FK  | RoomOccupant | References Guest                                    |
+| GuestType          | VARCHAR(10)    |     | RoomOccupant | Identifies the guest's role, such as Adult or Child |
 
 ### Entity: Service
 
@@ -650,11 +672,11 @@ Fill the last two columns for every query before drawing entities.
 | Hotel           | offers                      | RoomRate           | 1:M         | A Hotel may have zero or many RoomRates; each RoomRate belongs to exactly one Hotel                                                 | RoomRate              |
 | RoomCategory    | has                         | RoomRate           | 1:M         | A RoomCategory may have zero or many RoomRates; each RoomRate applies to exactly one RoomCategory                                   | RoomRate              |
 | Guest           | makes                       | Reservation        | 1:M         | A Guest may make zero or many Reservations; each Reservation has exactly one booking Guest                                          | M4-Q3                 |
-| Reservation     | includes                    | ReservationRoom    | 1:M         | A Reservation may have one or many ReservationRoom records; each ReservationRoom belongs to exactly one Reservation                 | M4-Q1, Q4, Q5, Q6     |
-| Room            | is assigned to              | ReservationRoom    | 1:M         | A Room may appear in zero or many ReservationRoom records over time; each ReservationRoom references exactly one Room               | M4-Q4, Q5, Q6, Q7     |
-| RoomRate        | is used by                  | ReservationRoom    | 1:M         | A RoomRate may be used by zero or many ReservationRoom records; each ReservationRoom references one RoomRate                        | ReservationRoom       |
-| ReservationRoom | includes                    | ReservationGuest   | 1:M         | A ReservationRoom may have zero or many ReservationGuest records; each ReservationGuest references exactly one ReservationRoom      | ReservationGuest      |
-| Guest           | is associated with          | ReservationGuest   | 1:M         | A Guest may appear in zero or many ReservationGuest records; each ReservationGuest references exactly one Guest                     | ReservationGuest      |
+| Reservation     | includes                    | RoomAssignment    | 1:M         | A Reservation may have one or many RoomAssignment records; each RoomAssignment belongs to exactly one Reservation                 | M4-Q1, Q4, Q5, Q6     |
+| Room            | is assigned to              | RoomAssignment    | 1:M         | A Room may appear in zero or many RoomAssignment records over time; each RoomAssignment references exactly one Room               | M4-Q4, Q5, Q6, Q7     |
+| RoomRate        | is used by                  | RoomAssignment    | 1:M         | A RoomRate may be used by zero or many RoomAssignment records; each RoomAssignment references one RoomRate                        | RoomAssignment       |
+| RoomAssignment | includes                    | RoomOccupant   | 1:M         | A RoomAssignment may have zero or many RoomOccupant records; each RoomOccupant references exactly one RoomAssignment      | RoomOccupant      |
+| Guest           | is associated with          | RoomOccupant   | 1:M         | A Guest may appear in zero or many RoomOccupant records; each RoomOccupant references exactly one Guest                     | RoomOccupant      |
 | Hotel           | offers                      | Service            | 1:M         | A Hotel may offer zero or many Services; each Service belongs to exactly one Hotel                                                  | ReservationService    |
 | Reservation     | requests                    | ReservationService | 1:M         | A Reservation may have zero or many ReservationService records; each ReservationService belongs to exactly one Reservation          | ReservationService    |
 | Service         | is included in              | ReservationService | 1:M         | A Service may appear in zero or many ReservationService records; each ReservationService references exactly one Service             | ReservationService    |
@@ -672,23 +694,23 @@ Fill the last two columns for every query before drawing entities.
 | 4.1  | Assumption | Each hotel has a unique HotelID.                                                                                      | Hotel                                        | Use HotelID as the primary key.                                                                                                                         |
 | 4.2  | Assumption | Each room belongs to one hotel and one room category.                                                                 | Room                                         | Use HotelID and RoomCategoryID as foreign keys.                                                                                                         |
 | 4.3  | Question   | Is RoomCategory required as a separate entity?                                                                        | Room, RoomCategory, RoomRate                 | Keep it separate if room categories are shared across rooms and rates depend on room category. Confirm against the assignment requirements.             |
-| 4.4  | Assumption | A guest can make multiple reservations, but each reservation has one booking guest.                                   | Guest, Reservation; M4-Q3                    | Use GuestID as a foreign key in Reservation. Use ReservationGuest to associate additional guests with booked rooms.                                     |
-| 4.5  | Assumption | A reservation may contain multiple rooms.                                                                             | Reservation, ReservationRoom                 | Use ReservationRoom as an associative entity between Reservation and Room.                                                                              |
-| 4.6  | Assumption | A room can be booked by different reservations over time, but overlapping confirmed stays must not use the same room. | ReservationRoom                              | Apply booking validation to prevent overlapping room assignments. Consider check-in and check-out dates when determining overlap.                       |
+| 4.4  | Assumption | A guest can make multiple reservations, but each reservation has one booking guest.                                   | Guest, Reservation; M4-Q3                    | Use GuestID as a foreign key in Reservation. Use RoomOccupant to associate additional guests with booked rooms.                                     |
+| 4.5  | Assumption | A reservation may contain multiple rooms.                                                                             | Reservation, RoomAssignment                 | Use RoomAssignment as an associative entity between Reservation and Room.                                                                              |
+| 4.6  | Assumption | A room can be booked by different reservations over time, but overlapping confirmed stays must not use the same room. | RoomAssignment                              | Apply booking validation to prevent overlapping room assignments. Consider check-in and check-out dates when determining overlap.                       |
 | 4.7  | Question   | Can one reservation have multiple cancellation records?                                                               | Reservation, Cancellation; M4-Q1, Q3, Q5, Q6 | Assume one cancellation record per reservation unless the brief requires cancellation history.                                                          |
 | 4.8  | Assumption | A cancellation record stores the cancellation date, reason, and applicable cancellation charge.                       | Cancellation; M4-Q1                          | Use CancellationDate and CancellationCharge. Calculate the charge according to the cancellation policy.                                                 |
 | 4.9  | Assumption | A cancellation is considered late if it occurs less than 48 hours before the scheduled check-in time.                 | Reservation, Cancellation; M4-Q1             | Compare CancellationDate with the scheduled check-in date and time. Confirm whether CheckInDeadline or another check-in time is specified in the brief. |
 | 4.10 | Assumption | Reservation changes must preserve the original and revised stay dates.                                                | ReservationChange; M4-Q2                     | Store the original and new check-in and check-out dates, together with ChangeDate.                                                                      |
 | 4.11 | Question   | Must room-category changes be recorded even when only the stay dates change?                                          | ReservationChange                            | Store the original and revised room categories when applicable. Allow the category fields to be NULL if category changes are optional.                  |
 | 4.12 | Assumption | A no-show is recorded using ReservationStatus rather than a separate NoShow entity.                                   | Reservation; M4-Q4, Q7                       | Use a consistent status value such as 'No-show'. ActualCheckIn should remain NULL when the guest did not check in.                                      |
-| 4.13 | Question   | How should no-shows be attributed to a hotel if a reservation has multiple rooms or hotels?                           | Hotel, ReservationRoom; M4-Q4                | Count no-shows using the room assignment and hotel associated with each reservation. Define how multi-hotel reservations should be counted.             |
+| 4.13 | Question   | How should no-shows be attributed to a hotel if a reservation has multiple rooms or hotels?                           | Hotel, RoomAssignment; M4-Q4                | Count no-shows using the room assignment and hotel associated with each reservation. Define how multi-hotel reservations should be counted.             |
 | 4.14 | Question   | What is the denominator for the annual cancellation rate?                                                             | Hotel, Reservation, Cancellation; M4-Q6      | Confirm the definition in the brief. A possible formula is cancelled reservations divided by eligible reservations, multiplied by 100.                  |
 | 4.15 | Assumption | A reservation can have multiple payment transactions, including refunds.                                              | Reservation, Payment                         | Use PaymentType to distinguish payments from refunds. Store each transaction as a separate Payment record.                                              |
 | 4.16 | Assumption | Additional services are optional for each reservation.                                                                | Reservation, ReservationService, Service     | A reservation may have zero or many ReservationService records.                                                                                         |
 | 4.17 | Question   | Are floor number, accessibility, gender, date of birth, and passport number required?                                 | Room, Guest                                  | Retain these attributes only if required by the case study or justified by the system requirements.                                                     |
 | 4.18 | Question   | Is room maintenance within the assignment scope?                                                                      | RoomMaintenance                              | Keep RoomMaintenance only if the requirements include room maintenance management.                                                                      |
 | 4.19 | Assumption | Room rates may vary by hotel, room category, and date.                                                                | RoomRate                                     | Use HotelID, RoomCategoryID, and RateDate to identify the applicable rate. Add a unique constraint if only one rate is allowed for each combination.    |
-| 4.20 | Question   | Should a reservation's room charge be stored or calculated from the nightly rate and number of nights?                | ReservationRoom                              | Confirm the business rules. If storing RoomCharge, ensure it represents the agreed charge and remains consistent with the applicable rate.              |
+| 4.20 | Question   | Should a reservation's room charge be stored or calculated from the nightly rate and number of nights?                | RoomAssignment                              | Confirm the business rules. If storing RoomCharge, ensure it represents the agreed charge and remains consistent with the applicable rate.              |
 | 4.21 | Assumption | Each room number must be unique within its hotel, but different hotels may reuse the same room number.                | Room                                         | Consider a unique constraint on (HotelID, RoomNumber).                                                                                                  |
 | 4.22 | Question   | Should cancellation counts include only confirmed reservations, or all reservations that were cancelled?              | Hotel, Reservation, Cancellation; M4-Q5, Q6  | Define the eligible reservation statuses consistently before calculating cancellation counts and rates.                                                 |
 | 4.23 | Assumption | Date-range reports use clearly defined inclusive start and end dates.                                                 | M4-Q1, Q2, Q4, Q5, Q6                        | Use consistent date filtering and clarify whether date ranges refer to booking dates, check-in dates, change dates, or cancellation dates.              |
@@ -774,7 +796,7 @@ _<what a row represents>_
 | -------------- | -------------- | --------------------------------- | --------- | ------------------------------------------------------ |
 | ReservationID  | INT            | PK                                |           |                                                        |
 | HotelID        | INT            | FK -> Hotel.HotelID               |           |                                                        |
-| Status         | VARCHAR(20)    | FK -> RoomCategory.RoomCategoryID |           | Pending, Confirmed, Checked In, Checked Out, Cancelled |
+| Status         | VARCHAR(20)    | -                                 |           | Pending, Confirmed, Checked In, Checked Out, Cancelled |
 | CheckInDate    | DATE           |                                   |           |                                                        |
 | CheckOutDate   | DATE           |                                   |           |                                                        |
 | DiscountAmount | DECIMAL(10,2)  |                                   |           |                                                        |
