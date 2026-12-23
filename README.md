@@ -50,6 +50,7 @@ GSHG/
 ├── triggers/                      # member-designed triggers
 ├── optimisation/                  # indexes, indexed views, etc.
 ├── queries/                       # 7 queries per member
+├── tests/                         # optional verification scripts (constraint/trigger/procedure checks)
 └── docs/                          # design write-ups
 ```
 
@@ -78,8 +79,11 @@ The database is **not** stored in Git. Only the scripts are. Everyone builds the
 | 5 | `data` | Load shared seed data | `SELECT` from each table returns rows, and no rule rejected the data |
 | 6 | `optimisation` | Create indexes and other optimisations | Indexes listed under each table |
 | 7 | `queries` | Queries (run individually as needed) | Results match what you expect from the seed data |
+| 8 (optional) | `tests` | Verification scripts that fire deliberate rule violations and procedure calls to prove constraints/triggers/procedures enforce their rules | Messages tab shows the expected `BLOCKED ->` / success lines; result grids match the documentation |
 
 Within each folder, run the five member files in member order (`member1_...` to `member5_...`) unless a script says otherwise.
+
+The `tests` folder is optional and only used to **demonstrate** that the database rules work; it is not part of building the database. Each test script is non-destructive (it rolls back or deletes every row it inserts and resets any state it changes), so it can be run and re-run against a seeded database without altering the seed data. Run tests **after** the seed data is loaded, and ideally after capturing query screenshots, so the demonstrated data matches the seed.
 
 The database rules (constraints, procedures, triggers) depend only on the table structure, never on the data, so they are built before any data exists. The seed data is loaded last, with every rule already active.
 
