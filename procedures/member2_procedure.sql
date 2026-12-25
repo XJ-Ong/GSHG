@@ -12,11 +12,10 @@ USE GSHG;
 GO
 
 -- 1. Procedure: sp_AssignGuestToRoom
--- Validates capacity and assigns a guest to a booked room with automatic age-based classification
+-- Validates capacity and assigns a guest to a booked room and reports the age-based classification (derived, not stored)
 CREATE OR ALTER PROCEDURE sp_AssignGuestToRoom
     @ReservationRoomID INT,
-    @GuestID INT,
-    @GuestType VARCHAR(20) = NULL
+    @GuestID INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -63,50 +62,39 @@ BEGIN
             THROW 50004, 'Cannot assign guest: Room has reached its maximum occupancy limit.', 1;
         END
 
-        -- 5. Calculate age at scheduled check-in date to determine/validate GuestType
+        -- 5. Derive the age band at the scheduled check-in date (not stored: GuestType column was removed)
         DECLARE @DateOfBirth DATE;
+        DECLARE @GuestType VARCHAR(20);
         SELECT @DateOfBirth = DateOfBirth FROM GUEST WHERE GuestID = @GuestID;
 
-        IF @DateOfBirth IS NOT NULL
-        BEGIN
-            DECLARE @CalculatedAge INT;
-            SET @CalculatedAge = DATEDIFF(YEAR, @DateOfBirth, @CheckInDate) - 
-                CASE 
-                    WHEN DATEADD(YEAR, DATEDIFF(YEAR, @DateOfBirth, @CheckInDate), @DateOfBirth) > @CheckInDate 
-                    THEN 1 ELSE 0 
-                END;
-
-            DECLARE @DerivedType VARCHAR(20);
-            IF @CalculatedAge >= 18
-                SET @DerivedType = 'Adult';
-            ELSE IF @CalculatedAge >= 2
-                SET @DerivedType = 'Child';
-            ELSE
-                SET @DerivedType = 'Infant';
-
-            -- If GuestType was omitted or mismatched, adopt the derived classification
-            IF @GuestType IS NULL OR @GuestType <> @DerivedType
-            BEGIN
-                SET @GuestType = @DerivedType;
-            END
-        END
+        IF @DateOfBirth IS NULL
+            SET @GuestType = 'Unknown';
         ELSE
         BEGIN
-            IF @GuestType IS NULL
-                SET @GuestType = 'Adult'; -- Default fallback when DateOfBirth is not set
+            DECLARE @CalculatedAge INT;
+            SET @CalculatedAge = DATEDIFF(YEAR, @DateOfBirth, @CheckInDate) -
+                CASE
+                    WHEN DATEADD(YEAR, DATEDIFF(YEAR, @DateOfBirth, @CheckInDate), @DateOfBirth) > @CheckInDate
+                    THEN 1 ELSE 0
+                END;
+            SET @GuestType = CASE WHEN @CalculatedAge >= 18 THEN 'Adult'
+                                  WHEN @CalculatedAge >= 2  THEN 'Child'
+                                  ELSE 'Infant' END;
         END
 
         -- 6. Insert occupant record
-        INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID, GuestType)
-        VALUES (@ReservationRoomID, @GuestID, @GuestType);
+        INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID)
+        VALUES (@ReservationRoomID, @GuestID);
+
+        DECLARE @NewRoomOccupantID INT = SCOPE_IDENTITY();
 
         COMMIT TRANSACTION;
 
         SELECT 
-            SCOPE_IDENTITY() AS NewRoomOccupantID,
+            @NewRoomOccupantID AS NewRoomOccupantID,
             @ReservationRoomID AS ReservationRoomID,
             @GuestID AS GuestID,
-            @GuestType AS GuestType,
+            @GuestType AS DerivedAgeBand,
             'Guest successfully assigned to room.' AS StatusMessage;
 
     END TRY

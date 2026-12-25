@@ -21,22 +21,10 @@ USE GSHG;
 GO
 
 PRINT '';
-PRINT 'MEMBER 2 - CONSTRAINT ENFORCEMENT TESTS';
+PRINT 'MEMBER 2 - CONSTRAINT ENFORCEMENT TESTS (GuestType test removed: column no longer exists)';
 GO
 
-PRINT '================ CONSTRAINT TEST 1: invalid GuestType (expect BLOCK) ================';
-BEGIN TRY
-    INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID, GuestType)
-    VALUES (1, 8, 'Teenager');
-    PRINT '   UNEXPECTED: insert succeeded.';
-    DELETE FROM ROOM_OCCUPANT WHERE ReservationRoomID = 1 AND GuestID = 8 AND GuestType = 'Teenager';
-END TRY
-BEGIN CATCH
-    PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
-END CATCH;
-GO
-
-PRINT '================ CONSTRAINT TEST 2: future DateOfBirth (expect BLOCK) ================';
+PRINT '================ CONSTRAINT TEST 1: future DateOfBirth (expect BLOCK) ================';
 BEGIN TRY
     INSERT INTO GUEST (FirstName, LastName, DateOfBirth)
     VALUES ('Future', 'Baby', '2099-01-01');
@@ -48,7 +36,7 @@ BEGIN CATCH
 END CATCH;
 GO
 
-PRINT '================ CONSTRAINT TEST 3: MaxOccupancy = 0 (expect BLOCK) ================';
+PRINT '================ CONSTRAINT TEST 2: MaxOccupancy = 0 (expect BLOCK) ================';
 BEGIN TRY
     INSERT INTO ROOM_CATEGORY (CategoryName, MaxOccupancy, Description)
     VALUES ('BrokenCategory', 0, 'Invalid zero-capacity category');
@@ -66,13 +54,13 @@ PRINT 'MEMBER 2 - TRIGGER ENFORCEMENT TESTS';
 GO
 
 PRINT '================ TRIGGER TEST R4: overfill a Standard room (max 2) (expect ROLLBACK) ================';
--- ReservationRoomID 3 is a Standard room (MaxOccupancy = 2) that has 0 occupants in the seed.
--- Inserting three occupants at once must be rolled back by trg_EnforceMaxRoomOccupancy.
+-- ReservationRoomID 15 is a Standard room (MaxOccupancy = 2) with 1 occupant (guest 2) in the seed.
+-- Adding three more occupants at once (total 4) must be rolled back by trg_EnforceMaxRoomOccupancy.
 BEGIN TRY
-    INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID, GuestType)
-    VALUES (3, 1, 'Adult'), (3, 2, 'Adult'), (3, 4, 'Adult');
+    INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID)
+    VALUES (15, 1), (15, 3), (15, 6);
     PRINT '   UNEXPECTED: insert succeeded.';
-    DELETE FROM ROOM_OCCUPANT WHERE ReservationRoomID = 3 AND GuestID IN (1, 2, 4);
+    DELETE FROM ROOM_OCCUPANT WHERE ReservationRoomID = 15 AND GuestID IN (1, 3, 6);
 END TRY
 BEGIN CATCH
     PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
@@ -97,7 +85,7 @@ PRINT '================ TRIGGER TEST R9 (remove the only adult from a checked-in
 BEGIN TRY
     DELETE FROM ROOM_OCCUPANT WHERE ReservationRoomID = 4 AND GuestID = 3;
     PRINT '   UNEXPECTED: delete succeeded.';
-    INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID, GuestType) VALUES (4, 3, 'Adult');
+    INSERT INTO ROOM_OCCUPANT (ReservationRoomID, GuestID) VALUES (4, 3);
 END TRY
 BEGIN CATCH
     PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
@@ -114,19 +102,24 @@ PRINT '';
 PRINT 'MEMBER 2 - STORED PROCEDURE EXECUTION TESTS';
 GO
 
-PRINT '================ PROCEDURE: sp_AssignGuestToRoom (assign guest 6 to RR3) (expect result grid) ================';
--- Assign Raj Kumar (GuestID 6, born 1985) to the empty Standard room RR3.
--- GuestType is omitted so the procedure derives it from age (-> Adult).
-EXEC sp_AssignGuestToRoom @ReservationRoomID = 3, @GuestID = 6;
+PRINT '================ PROCEDURE: sp_AssignGuestToRoom (assign guest 6 to RR15) (expect result grid) ================';
+-- Assign Raj Kumar (GuestID 6, born 1985) to Standard room RR15 (1 of 2 places taken).
+-- The procedure reports the age band derived from DateOfBirth (-> Adult).
+EXEC sp_AssignGuestToRoom @ReservationRoomID = 15, @GuestID = 6;
 GO
 
 PRINT '================ PROCEDURE: sp_AssignGuestToRoom duplicate assign (expect THROW 50003) ================';
 BEGIN TRY
-    EXEC sp_AssignGuestToRoom @ReservationRoomID = 3, @GuestID = 6;
+    EXEC sp_AssignGuestToRoom @ReservationRoomID = 15, @GuestID = 6;
 END TRY
 BEGIN CATCH
     PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
 END CATCH;
+GO
+
+-- Cleanup so the seed data is left untouched.
+DELETE FROM ROOM_OCCUPANT WHERE ReservationRoomID = 15 AND GuestID = 6;
+PRINT '   (cleanup) guest 6 removed from RR15.';
 GO
 
 PRINT '================ PROCEDURE: sp_GetHotelOccupancySummary (HotelID 1, Oct 2026) (expect result grid) ================';

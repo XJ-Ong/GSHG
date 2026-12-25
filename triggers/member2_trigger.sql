@@ -61,17 +61,12 @@ BEGIN
                   FROM ROOM_OCCUPANT ro
                   JOIN GUEST g ON ro.GuestID = g.GuestID
                   WHERE ro.ReservationRoomID = i.ReservationRoomID
-                    AND (
-                        ro.GuestType = 'Adult'
-                        OR (
-                            g.DateOfBirth IS NOT NULL
+                    AND (g.DateOfBirth IS NOT NULL
                             AND (DATEDIFF(YEAR, g.DateOfBirth, i.CheckInDate) - 
                                  CASE 
                                      WHEN DATEADD(YEAR, DATEDIFF(YEAR, g.DateOfBirth, i.CheckInDate), g.DateOfBirth) > i.CheckInDate 
                                      THEN 1 ELSE 0 
-                                 END) >= 18
-                        )
-                    )
+                                 END) >= 18)
               )
         )
         BEGIN
@@ -112,17 +107,12 @@ BEGIN
               FROM ROOM_OCCUPANT ro
               JOIN GUEST g ON ro.GuestID = g.GuestID
               WHERE ro.ReservationRoomID = rr.ReservationRoomID
-                AND (
-                    ro.GuestType = 'Adult'
-                    OR (
-                        g.DateOfBirth IS NOT NULL
+                AND (g.DateOfBirth IS NOT NULL
                         AND (DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate) -
                              CASE 
                                  WHEN DATEADD(YEAR, DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate), g.DateOfBirth) > rr.CheckInDate 
                                  THEN 1 ELSE 0 
-                             END) >= 18
-                    )
-                )
+                             END) >= 18)
           )
     )
     BEGIN

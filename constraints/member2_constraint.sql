@@ -2,9 +2,9 @@
  Member      : Member 2
  Item        : Constraint
  Purpose     : Enforce business-rule constraints on guests, room occupants, and room categories
- Business rule supported : R4 (Maximum occupancy), R8 (Person staying must be recorded), R9/R10 (Age rules and guest classification)
+ Business rule supported : R4 (Maximum occupancy), R8 (Person staying must be recorded), R9/R10 (Age rules; age band is derived from DateOfBirth, so no GuestType column)
  Approach    : Add CHECK constraints to GUEST, ROOM_OCCUPANT, and ROOM_CATEGORY with re-runnable IF NOT EXISTS checks
- Justification : Prevents invalid data (future birth dates, invalid guest types, zero/negative max occupancy) at the database engine level
+ Justification : Prevents invalid data (future birth dates, zero/negative max occupancy) at the database engine level
  Depends on  : GUEST, ROOM_OCCUPANT, ROOM_CATEGORY
 */
 
@@ -22,18 +22,7 @@ BEGIN
 END
 GO
 
--- 2. GuestType must be one of the defined classifications: Adult, Child, or Infant (ROOM_OCCUPANT)
-IF NOT EXISTS (
-    SELECT 1 FROM sys.check_constraints WHERE name = 'CK_ROOM_OCCUPANT_GuestType'
-)
-BEGIN
-    ALTER TABLE ROOM_OCCUPANT
-    ADD CONSTRAINT CK_ROOM_OCCUPANT_GuestType
-    CHECK (GuestType IN ('Adult', 'Child', 'Infant'));
-END
-GO
-
--- 3. Room category MaxOccupancy must be a positive integer greater than zero (ROOM_CATEGORY)
+-- 2. Room category MaxOccupancy must be a positive integer greater than zero (ROOM_CATEGORY)
 IF NOT EXISTS (
     SELECT 1 FROM sys.check_constraints WHERE name = 'CK_ROOM_CATEGORY_MaxOccupancy'
 )

@@ -1,3 +1,7 @@
+-- =====================================================================
+-- GSHG - seed_data.sql   (run AFTER create_tables.sql, on empty tables)
+-- Rows marked -- FIXED / -- ADDED differ from the previous seed file.
+-- =====================================================================
 USE GSHG;
 GO
 
@@ -66,7 +70,9 @@ VALUES
 ('Nur', 'Aisyah', '2001-06-05', '+6012-111-1005', 'nur.aisyah@example.com', 'E56789012'),
 ('Raj', 'Kumar', '1985-09-17', '+6012-111-1006', 'raj.kumar@example.com', 'F67890123'),
 ('Chloe', 'Wong', '2015-03-21', '+6012-111-1007', 'chloe.wong@example.com', 'G78901234'),
-('Adam', 'Wong', '1987-12-09', '+6012-111-1008', 'adam.wong@example.com', 'H89012345');
+('Adam', 'Wong', '1987-12-09', '+6012-111-1008', 'adam.wong@example.com', 'H89012345'),
+('Lily', 'Garcia', '2018-05-10', '+6012-111-1009', 'lily.garcia@example.com', 'I90123456'),   -- GuestID 9: child, reduced rate
+('Leo',  'Garcia', '2025-06-01', '+6012-111-1010', 'leo.garcia@example.com',  'J01234567');   -- GuestID 10: infant
 GO
 
 
@@ -166,7 +172,9 @@ VALUES
 -- ADDED
 (13, 4),
 (14, 5),
-(15, 2);
+(15, 2),
+(13, 9),     -- Lily Garcia (child) in the Suite of reservation 12
+(13, 10);   -- Leo Garcia (infant)
 GO
 
 

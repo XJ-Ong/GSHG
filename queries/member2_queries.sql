@@ -60,18 +60,19 @@ SELECT
     g.GuestID,
     CONCAT(g.FirstName, ' ', g.LastName) AS GuestFullName,
     g.DateOfBirth,
-    DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate) - 
-        CASE 
-            WHEN DATEADD(YEAR, DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate), g.DateOfBirth) > rr.CheckInDate 
-            THEN 1 ELSE 0 
-        END AS AgeAtCheckIn,
-    ro.GuestType
+    a.Age AS AgeAtCheckIn,
+    CASE WHEN a.Age >= 18 THEN 'Adult' WHEN a.Age >= 2 THEN 'Child' ELSE 'Infant' END AS AgeBand  -- derived (GuestType column removed)
 FROM RESERVATION r
 JOIN RESERVATION_ROOM rr ON r.ReservationID = rr.ReservationID
 JOIN ROOM rm ON rr.RoomID = rm.RoomID
 JOIN ROOM_CATEGORY rc ON rr.RoomCategoryID = rc.RoomCategoryID
 JOIN ROOM_OCCUPANT ro ON rr.ReservationRoomID = ro.ReservationRoomID
 JOIN GUEST g ON ro.GuestID = g.GuestID
+CROSS APPLY (
+    SELECT DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate) -
+           CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate), g.DateOfBirth) > rr.CheckInDate
+                THEN 1 ELSE 0 END AS Age
+) a
 WHERE r.ReservationID = @TargetReservationID
   AND rm.RoomNumber = @TargetRoomNumber
 ORDER BY 
@@ -178,7 +179,7 @@ GO
 PRINT '--- Running M2-Q5 (v): Guest Age-Band Census per Hotel with ROLLUP ---';
 GO
 
-DECLARE @TargetDate DATE = '2026-10-06';
+DECLARE @TargetDate DATE = '2026-12-21';
 
 ;WITH GuestsOnDate AS (
     SELECT 
@@ -243,7 +244,8 @@ SELECT
     CONCAT(g.FirstName, ' ', g.LastName) AS GuestName,
     g.Phone,
     g.Email,
-    ro.GuestType
+    a.Age AS AgeAtCheckIn,
+    CASE WHEN a.Age >= 18 THEN 'Adult' WHEN a.Age >= 2 THEN 'Child' ELSE 'Infant' END AS AgeBand  -- derived (GuestType column removed)
 FROM RESERVATION_ROOM rr
 JOIN RESERVATION r ON rr.ReservationID = r.ReservationID
 JOIN ROOM rm ON rr.RoomID = rm.RoomID
@@ -251,7 +253,13 @@ JOIN HOTEL h ON rm.HotelID = h.HotelID
 JOIN ROOM_CATEGORY rc ON rm.RoomCategoryID = rc.RoomCategoryID
 JOIN ROOM_OCCUPANT ro ON rr.ReservationRoomID = ro.ReservationRoomID
 JOIN GUEST g ON ro.GuestID = g.GuestID
+CROSS APPLY (
+    SELECT DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate) -
+           CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, g.DateOfBirth, rr.CheckInDate), g.DateOfBirth) > rr.CheckInDate
+                THEN 1 ELSE 0 END AS Age
+) a
 WHERE rm.IsAccessible = 1
+  AND r.ReservationStatus <> 'Cancelled'      -- cancelled and no-show reservations hold no room
   AND rr.CheckInDate < @EndDateExclusive
   AND rr.CheckOutDate > @StartDate
 ORDER BY 

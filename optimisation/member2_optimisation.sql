@@ -56,15 +56,16 @@ BEGIN
 END
 GO
 
--- 4. Covering Index on Room Occupants (Optimises M2-Q1, M2-Q2, M2-Q3, M2-Q4, M2-Q5, M2-Q6)
--- Covers the foreign keys between reservation rooms and guests, eliminating key lookups during joins
+-- 4. Index on Room Occupants by Guest (Optimises M2-Q1, M2-Q2, M2-Q5, M2-Q6)
+-- UQ_ROOM_OCCUPANT (ReservationRoomID, GuestID) already indexes the room-to-guest direction,
+-- so this index covers the opposite direction (guest -> reservation rooms) used by M2-Q1.
 IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes WHERE name = 'IX_ROOM_OCCUPANT_ReservationRoom_Guest' AND object_id = OBJECT_ID('ROOM_OCCUPANT')
+    SELECT 1 FROM sys.indexes WHERE name = 'IX_ROOM_OCCUPANT_Guest' AND object_id = OBJECT_ID('ROOM_OCCUPANT')
 )
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_ROOM_OCCUPANT_ReservationRoom_Guest
-    ON ROOM_OCCUPANT (ReservationRoomID, GuestID)
-    INCLUDE (GuestType);
+    CREATE NONCLUSTERED INDEX IX_ROOM_OCCUPANT_Guest
+    ON ROOM_OCCUPANT (GuestID)
+    INCLUDE (ReservationRoomID);
 END
 GO
 
