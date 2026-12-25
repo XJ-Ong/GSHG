@@ -36,7 +36,10 @@ BEGIN
     OUTER APPLY
     (
         SELECT
-            MIN(CAST(RR.CheckInDate AS DATETIME2))
+            -- Scheduled check-in = stay date + the hotel's standard check-in time (HOTEL.CheckInTime, R17)
+            MIN(DATEADD(SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
+                        CAST(RR.CheckInDate AS DATETIME2)))
                 AS FirstCheckIn,
 
             SUM(
@@ -52,6 +55,10 @@ BEGIN
             ) AS FirstNightTotal
 
         FROM dbo.RESERVATION_ROOM AS RR
+        INNER JOIN dbo.RESERVATION AS RS
+            ON RR.ReservationID = RS.ReservationID
+        INNER JOIN dbo.HOTEL AS H
+            ON RS.HotelID = H.HotelID
         WHERE RR.ReservationID = I.ReservationID
     ) AS RoomInfo;
 

@@ -21,12 +21,12 @@ SELECT
     CONCAT(G.FirstName, ' ', G.LastName) AS GuestName,
     H.HotelName,
     C.CancellationDate,
-    CheckInInfo.FirstCheckInDate AS ScheduledCheckInDate,
+    CheckInInfo.FirstCheckInDateTime AS ScheduledCheckInDateTime,
 
     DATEDIFF(
         MINUTE,
         C.CancellationDate,
-        CAST(CheckInInfo.FirstCheckInDate AS DATETIME2)
+        CheckInInfo.FirstCheckInDateTime
     ) / 60.0 AS HoursBeforeCheckIn,
 
     C.CancellationCharge
@@ -42,7 +42,10 @@ INNER JOIN HOTEL AS H
 CROSS APPLY
 (
     SELECT
-        MIN(RR.CheckInDate) AS FirstCheckInDate
+        -- scheduled check-in = stay date + hotel standard check-in time (HOTEL.CheckInTime)
+        MIN(DATEADD(SECOND,
+                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
+                    CAST(RR.CheckInDate AS DATETIME2))) AS FirstCheckInDateTime
     FROM RESERVATION_ROOM AS RR
     WHERE RR.ReservationID = R.ReservationID
 ) AS CheckInInfo
@@ -50,7 +53,7 @@ CROSS APPLY
 WHERE DATEDIFF(
           MINUTE,
           C.CancellationDate,
-          CAST(CheckInInfo.FirstCheckInDate AS DATETIME2)
+          CheckInInfo.FirstCheckInDateTime
       ) BETWEEN 0 AND 2879
 
 ORDER BY
@@ -156,10 +159,8 @@ SELECT
 FROM HOTEL AS H
 INNER JOIN RESERVATION AS R
     ON H.HotelID = R.HotelID
-INNER JOIN RESERVATION_ROOM AS RR
-    ON R.ReservationID = RR.ReservationID
 INNER JOIN NO_SHOW AS NS
-    ON RR.ReservationRoomID = NS.ReservationRoomID
+    ON R.ReservationID = NS.ReservationID      -- NO_SHOW is per reservation
 
 WHERE NS.NoShowDate >= @NoShowStartDate
   AND NS.NoShowDate < DATEADD(DAY, 1, @NoShowEndDate)
@@ -329,12 +330,15 @@ GO
    specified date range.
 
    No-show Rate =
-   (No-show room assignments / Eligible room assignments)
-   * 100
+   (Reserved rooms whose reservation was a no-show /
+    Eligible reserved rooms) * 100
 
-   Eligible room assignments:
-   Room assignments with scheduled check-in dates within
-   the selected period, excluding cancelled reservations.
+   Eligible reserved rooms:
+   RESERVATION_ROOM rows with a scheduled check-in date within
+   the selected period, on reservations that were not cancelled
+   by the guest. A no-show reservation has status 'Cancelled'
+   (design decision) but is still eligible, so it is kept via
+   its NO_SHOW row.
    ========================================================= */
 
 DECLARE @NoShowRateStartDate DATE = '2026-10-01';
@@ -373,15 +377,15 @@ FROM HOTEL AS H
 
 LEFT JOIN RESERVATION AS R
     ON H.HotelID = R.HotelID
-   AND R.ReservationStatus <> 'Cancelled'
+
+LEFT JOIN NO_SHOW AS NS
+    ON R.ReservationID = NS.ReservationID
 
 LEFT JOIN RESERVATION_ROOM AS RR
     ON R.ReservationID = RR.ReservationID
    AND RR.CheckInDate >= @NoShowRateStartDate
    AND RR.CheckInDate < DATEADD(DAY, 1, @NoShowRateEndDate)
-
-LEFT JOIN NO_SHOW AS NS
-    ON RR.ReservationRoomID = NS.ReservationRoomID
+   AND (R.ReservationStatus <> 'Cancelled' OR NS.NoShowID IS NOT NULL)
 
 GROUP BY
     H.HotelID,
