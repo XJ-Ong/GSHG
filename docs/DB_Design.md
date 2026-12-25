@@ -73,7 +73,7 @@ Every business statement in the case study is turned into the data needed to sup
 | R11 | Extra beds and baby cots: subject to availability, may be charged | S+R | Extra item catalogue, per-hotel stock, charge, request per room | |
 | R12 | Hotels offer optional services (airport transfer, breakfast, parking, spa) | S | Service catalogue; per-hotel service offering with price | |
 | R13 | Services charged per person, per room or per reservation | S | Charging basis; quantity; link to what it applies to | |
-| R14 | Reservation status: Pending, Confirmed, Checked In, Checked Out, Cancelled | S | Status (lookup or constrained column), status history? | |
+| R14 | Reservation status: Pending, Confirmed, Checked In, Checked Out, Cancelled | S | Status (constrained column with the 5 values) | |
 | R15 | A room cannot be assigned to overlapping active stays | R | Stay start/end at room-assignment level | |
 | R16 | Guests may change stay dates or room category, subject to availability and price difference | S+R | Change record: old and new dates/category, price difference, change date | |
 | R17 | Cancellation < 48 hours before scheduled check-in costs the first night's rate | S+R | Scheduled check-in datetime; cancellation datetime, charge | |
@@ -114,13 +114,18 @@ One row per canonical entity, built from `brainstorm.md` Sections 1-5 plus Secti
 
 | Entity (canonical) | Meaning | Sources (M#, R#, Q#) | Merged attributes (with source Q/R) | Conflicts to resolve |
 |---|---|---|---|---|
-| `<Entity>` | | | | |
+| `RatePlan` | Cancellation and no-show terms for a reservation | R18, Q4 | RatePlanName, CancellationHours, CancellationChargeRule, NoShowChargeRule, NoShowCharge | Not in any member's section |
+| `Bill`, `BillLine` | The final bill and its lines (room, service, extra, discount) | R20, R21, Q9 | BillDate, BillStatus; LineType, Description, Quantity, UnitPrice, LineAmount | Replaces M5's `Reservation.DiscountAmount` |
+| `ExtraItem`, `HotelExtraItem`, `ReservationRoomExtra` | Extra beds and baby cots: catalogue, per-hotel stock, per-room request | R11 | ItemName, ItemType; AvailableQuantity, UnitCharge; Quantity, UnitPrice | Replaces M4's `ExtraBedRequired` and `BabyCotRequired` |
+| `RESERVATION_ROOM.RequiresAccessibleRoom` | Guest asked for an accessible room | R5 | RequiresAccessibleRoom | Not in the brainstorm |
+| `RESERVATION_SERVICE.ReservationRoomID` | Links a per-room service to its room | R13 | ReservationRoomID (nullable) | Not in the brainstorm |
 
 ### 4.1 Conflict log
 
 | # | Conflict (naming, meaning, type, scope) | Entities / members | Options | Decision | Decided on |
 |---|---|---|---|---|---|
-| C1 | | | | | |
+| C1 | Name of the maintenance table | M1, M5 `Maintenance` vs M4 `RoomMaintenance` | Either | `RoomMaintenance` (`ROOM_MAINTENANCE`) | <date> |
+| C2 | Name of the room-allocation table | `RoomAssignment` (M1, M2, M4, M5) vs the case-study wording | Either | `ReservationRoom` (`RESERVATION_ROOM`), because it holds the booked category before a room is assigned | <date> |
 
 ---
 
@@ -267,7 +272,7 @@ Every design decision that was argued about, and ideas that belong to later stag
 
 | # | Date | Decision | Alternatives considered | Reason | Decided by |
 |---|---|---|---|---|---|
-| D1 | | | | | |
+| D1 | <date> | No status-history table. Reservation status is a CHECK-constrained column. | Separate status-history table | No query needs history. Cancellation, NoShow and ReservationChange already record the events that matter. | <names> |
 
 ### 10.1 Ideas for later stages (parking lot)
 

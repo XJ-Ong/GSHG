@@ -125,7 +125,7 @@ A hotel property within the GSHG group.
 | Attribute | Suggested type | Key | Needed by                 | Notes                                                   |
 | --------- | -------------- | --- | ------------------------- | ------------------------------------------------------- |
 | HotelID   | INT            | PK  | M1-Q1, Q2, Q4, Q5, Q6, Q7 | Filter for "specified hotel"; grouping for Q5, Q6, Q7   |
-| HotelName | NVARCHAR(100)  | -   | M1-Q5, Q6, Q7             | Display name. NVARCHAR: hotels are in several countries |
+| HotelName | VARCHAR(100)  | -   | M1-Q5, Q6, Q7             | Display name. |
 
 ### 1.3 Relationships
 
@@ -246,7 +246,7 @@ _An individual physical room within a hotel._
 | RoomID         | INT            | PK                                | M2-Q2, M2-Q3, M2-Q6, M2-Q7 | Unique room identifier                                |
 | HotelID        | INT            | FK -> Hotel.HotelID               | M2-Q5, M2-Q6, M2-Q7        | Hotel where the room is located                       |
 | RoomCategoryID | INT            | FK -> RoomCategory.RoomCategoryID | M2-Q3, M2-Q7               | Category type classification                          |
-| RoomNumber     | VARCHAR(10)    | -                                 | M2-Q2, M2-Q6               | Room door number (unique within a hotel)              |
+| RoomNumber     | VARCHAR(20)    | -                                 | M2-Q2, M2-Q6               | Room door number (unique within a hotel)              |
 | IsAccessible   | BIT            | -                                 | M2-Q6                      | 1 if wheelchair/disabled accessible room, 0 otherwise |
 
 #### Entity: RoomCategory
@@ -644,7 +644,7 @@ Fill the last two columns for every query before drawing entities.
 | PaymentID     | INT            | PK  | Payment   | Unique payment record identifier   |
 | ReservationID | INT            | FK  | Payment   | References Reservation             |
 | PaymentDate   | DATETIME       |     | Payment   | Date and time of payment or refund |
-| PaymentAmount | DECIMAL(10,2)  |     | Payment   | Amount paid or refunded            |
+| PaymentAmount | DECIMAL(12,2)  |     | Payment   | Amount paid or refunded            |
 | PaymentMethod | VARCHAR(30)    |     | Payment   | Method used for the transaction    |
 | PaymentType   | VARCHAR(20)    |     | Payment   | Identifies a payment or refund     |
 | ReferenceNo   | VARCHAR(50)    |     | Payment   | Transaction reference number       |
