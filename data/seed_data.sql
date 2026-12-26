@@ -1,11 +1,7 @@
--- =====================================================================
--- GSHG - seed_data.sql   (run AFTER create_tables.sql, on empty tables)
--- Rows marked -- FIXED / -- ADDED differ from the previous seed file.
--- =====================================================================
 USE GSHG;
 GO
 
--- 1. HOTEL                                              -- FIXED: + CheckInTime, CheckInDeadlineTime
+-- 1. HOTEL                                              
 INSERT INTO HOTEL
     (HotelName, Address, City, Country, Phone, Email, CheckInTime, CheckInDeadlineTime)
 VALUES
@@ -71,8 +67,8 @@ VALUES
 ('Raj', 'Kumar', '1985-09-17', '+6012-111-1006', 'raj.kumar@example.com', 'F67890123'),
 ('Chloe', 'Wong', '2015-03-21', '+6012-111-1007', 'chloe.wong@example.com', 'G78901234'),
 ('Adam', 'Wong', '1987-12-09', '+6012-111-1008', 'adam.wong@example.com', 'H89012345'),
-('Lily', 'Garcia', '2018-05-10', '+6012-111-1009', 'lily.garcia@example.com', 'I90123456'),   -- GuestID 9: child, reduced rate
-('Leo',  'Garcia', '2025-06-01', '+6012-111-1010', 'leo.garcia@example.com',  'J01234567');   -- GuestID 10: infant
+('Lily', 'Garcia', '2018-05-10', '+6012-111-1009', 'lily.garcia@example.com', 'I90123456'),   
+('Leo',  'Garcia', '2025-06-01', '+6012-111-1010', 'leo.garcia@example.com',  'J01234567');   
 GO
 
 
@@ -90,65 +86,60 @@ GO
 
 
 -- 7. RESERVATION
--- Statuses: Pending, Confirmed, Checked In, Checked Out, Cancelled.
--- FIXED: reservations 2, 6, 8 have a CANCELLATION row  -> 'Cancelled' (were 'Confirmed').
--- FIXED: no-show reservations 4, 7, 9, 10, 11          -> 'Cancelled' (were 'No-show'); they keep a NO_SHOW row.
--- ADDED: reservations 12-14 so Confirmed / Pending queries still return rows.
 INSERT INTO RESERVATION
 (
     GuestID, HotelID, RatePlanID, ReservationDate, ReservationStatus
 )
 VALUES
--- Original reservations
-(1, 1, 1, '2026-09-20T10:15:00', 'Checked Out'),   -- 1
-(2, 2, 1, '2026-10-15T14:30:00', 'Cancelled'),     -- 2
-(3, 1, 2, '2026-11-01T09:00:00', 'Cancelled'),     -- 3
-(4, 2, 1, '2026-09-25T16:20:00', 'Cancelled'),     -- 4 (no-show)
-(5, 2, 3, '2026-10-20T11:45:00', 'Checked Out'),   -- 5
-(3, 1, 2, '2026-11-02T10:00:00', 'Cancelled'),     -- 6
-
--- Additional no-show reservations
-(6, 1, 1, '2026-12-01T09:00:00', 'Cancelled'),     -- 7 (no-show)
-(8, 2, 1, '2026-10-10T10:00:00', 'Cancelled'),     -- 8
-(6, 2, 1, '2026-09-28T09:00:00', 'Cancelled'),     -- 9 (no-show)
-(8, 2, 1, '2026-10-28T09:00:00', 'Cancelled'),     -- 10 (no-show)
-(1, 1, 1, '2026-11-20T09:00:00', 'Cancelled'),     -- 11 (no-show)
-
--- ADDED: live reservations
-(4, 1, 1, '2026-11-10T09:30:00', 'Confirmed'),     -- 12
-(5, 2, 3, '2026-11-18T13:00:00', 'Confirmed'),     -- 13
-(2, 1, 1, '2026-12-05T16:45:00', 'Pending');
+(1, 1, 1, '2026-09-20T10:15:00', 'Checked Out'),
+(2, 2, 1, '2026-10-15T14:30:00', 'Cancelled'),
+(3, 1, 2, '2026-11-01T09:00:00', 'Cancelled'),
+(4, 2, 1, '2026-09-25T16:20:00', 'Cancelled'),
+(5, 2, 3, '2026-10-20T11:45:00', 'Checked Out'),
+(3, 1, 2, '2026-11-02T10:00:00', 'Cancelled'),
+(6, 1, 1, '2026-12-01T09:00:00', 'Cancelled'),
+(8, 2, 1, '2026-10-10T10:00:00', 'Cancelled'),
+(6, 2, 1, '2026-09-28T09:00:00', 'Cancelled'),
+(8, 2, 1, '2026-10-28T09:00:00', 'Cancelled'),
+(1, 1, 1, '2026-11-20T09:00:00', 'Cancelled'),
+(4, 1, 1, '2026-11-10T09:30:00', 'Confirmed'),
+(5, 2, 3, '2026-11-18T13:00:00', 'Confirmed'),
+(2, 1, 1, '2026-12-05T16:45:00', 'Pending'),
+(6, 1, 1, '2026-11-05T10:00:00', 'Confirmed'),
+(8, 1, 1, '2026-11-12T11:00:00', 'Confirmed'),
+(3, 2, 1, '2026-11-20T09:00:00', 'Confirmed');
 GO
 
 
--- 8. RESERVATION_ROOM   (FIXED: ExtraBedRequired and BabyCotRequired columns removed)
+-- 8. RESERVATION_ROOM
 INSERT INTO RESERVATION_ROOM
 (
     ReservationID, RoomID, RoomCategoryID, CheckInDate, CheckOutDate,
     ActualCheckIn, ActualCheckOut, RoomCharge, RequiresAccessibleRoom
 )
 VALUES
--- Original room assignments
-(1, 1, 1, '2026-10-05', '2026-10-08', '2026-10-05T14:10:00', '2026-10-08T11:00:00', 540.00, 0),   -- RR1
-(1, 2, 2, '2026-10-05', '2026-10-08', '2026-10-05T14:20:00', '2026-10-08T11:05:00', 780.00, 1),   -- RR2
-(2, 5, 1, '2026-12-10', '2026-12-12', NULL, NULL, 320.00, 0),                                     -- RR3
-(3, 3, 3, '2026-11-04', '2026-11-07', NULL, NULL, 1050.00, 0),                                    -- RR4
-(4, 6, 2, '2026-10-01', '2026-10-03', NULL, NULL, 460.00, 0),                                     -- RR5
-(5, 7, 3, '2026-10-25', '2026-10-27', '2026-10-25T15:00:00', '2026-10-27T10:30:00', 640.00, 1),   -- RR6
-(6, 1, 1, '2026-11-07', '2026-11-09', NULL, NULL, 380.00, 0),                                     -- RR7
-(7, 2, 2, '2026-12-10', '2026-12-12', NULL, NULL, 550.00, 0),                                     -- RR8
-(8, 8, 4, '2026-10-20', '2026-10-22', NULL, NULL, 900.00, 0),                                     -- RR9
-(9, 5, 1, '2026-10-01', '2026-10-03', NULL, NULL, 300.00, 0),                                     -- RR10
-(10, 6, 2, '2026-11-01', '2026-11-03', NULL, NULL, 480.00, 0),                                    -- RR11
-(11, 3, 3, '2026-12-01', '2026-12-03', NULL, NULL, 700.00, 0),                                    -- RR12
--- ADDED
-(12, 4, 4, '2026-12-20', '2026-12-23', NULL, NULL, 1500.00, 0),                                   -- RR13
-(13, 6, 2, '2026-12-15', '2026-12-17', NULL, NULL, 460.00, 0),                                    -- RR14
-(14, 1, 1, '2027-01-10', '2027-01-12', NULL, NULL, 360.00, 0);                                    -- RR15
+(1, 1, 1, '2026-10-05', '2026-10-08', '2026-10-05T14:10:00', '2026-10-08T11:00:00', 540.00, 0),
+(1, 2, 2, '2026-10-05', '2026-10-08', '2026-10-05T14:20:00', '2026-10-08T11:05:00', 780.00, 1),
+(2, 5, 1, '2026-12-10', '2026-12-12', NULL, NULL, 320.00, 0),
+(3, 3, 3, '2026-11-04', '2026-11-07', NULL, NULL, 1050.00, 0),
+(4, 6, 2, '2026-10-01', '2026-10-03', NULL, NULL, 460.00, 0),
+(5, 7, 3, '2026-10-25', '2026-10-27', '2026-10-25T15:00:00', '2026-10-27T10:30:00', 640.00, 1),
+(6, 1, 1, '2026-11-07', '2026-11-09', NULL, NULL, 380.00, 0),
+(7, 2, 2, '2026-12-10', '2026-12-12', NULL, NULL, 550.00, 0),
+(8, 8, 4, '2026-10-20', '2026-10-22', NULL, NULL, 900.00, 0),
+(9, 5, 1, '2026-10-01', '2026-10-03', NULL, NULL, 300.00, 0),
+(10, 6, 2, '2026-11-01', '2026-11-03', NULL, NULL, 480.00, 0),
+(11, 3, 3, '2026-12-01', '2026-12-03', NULL, NULL, 700.00, 0),
+(12, 4, 4, '2026-12-20', '2026-12-23', NULL, NULL, 1500.00, 0),
+(13, 6, 2, '2026-12-15', '2026-12-17', NULL, NULL, 460.00, 0),
+(14, 1, 1, '2027-01-10', '2027-01-12', NULL, NULL, 360.00, 0),
+(15, 1, 1, '2026-11-15', '2026-11-17', NULL, NULL, 380.00, 0),
+(16, 1, 1, '2026-12-01', '2026-12-03', NULL, NULL, 380.00, 0),
+(17, 5, 1, '2026-12-28', '2026-12-30', NULL, NULL, 320.00, 0);
 GO
 
 
--- 9. ROOM_OCCUPANT   (FIXED: GuestType column removed; age band is derived from DateOfBirth)
+-- 9. ROOM_OCCUPANT
 INSERT INTO ROOM_OCCUPANT
     (ReservationRoomID, GuestID)
 VALUES
@@ -157,30 +148,27 @@ VALUES
 (2, 2),
 (3, 2),
 (4, 3),
-(4, 7),     -- Chloe Wong, born 2015: child (reduced rate)
+(4, 7),
 (5, 4),
 (6, 5),
-
--- Additional occupants
 (7, 3),
 (8, 6),
 (9, 8),
 (10, 6),
 (11, 8),
 (12, 1),
-
--- ADDED
 (13, 4),
+(13, 9),
+(13, 10),
 (14, 5),
 (15, 2),
-(13, 9),     -- Lily Garcia (child) in the Suite of reservation 12
-(13, 10);   -- Leo Garcia (infant)
+(16, 6),
+(17, 8),
+(18, 3);
 GO
 
 
 -- 10. RESERVATION_CHANGE
--- FIXED: change dates now fall after the reservation was made and before any cancellation.
--- FIXED: price difference for the Deluxe -> Family change = (320 - 230) x 2 nights = 180.
 INSERT INTO RESERVATION_CHANGE
 (
     ReservationRoomID, ChangeDate, OriginalCheckInDate,
@@ -203,8 +191,6 @@ GO
 
 
 -- 11. CANCELLATION
--- FIXED: reservations 6 and 8 were cancelled less than 48 hours before check-in,
--- so the charge is the first night (190.00 and 450.00) instead of 0.00.
 INSERT INTO CANCELLATION
 (
     ReservationID, CancellationDate, CancellationReason,
@@ -218,7 +204,7 @@ VALUES
 GO
 
 
--- 12. NO_SHOW   (FIXED: linked to ReservationID; recorded after the 18:00 deadline on check-in day)
+-- 12. NO_SHOW
 INSERT INTO NO_SHOW
     (ReservationID, NoShowDate, NoShowCharge)
 VALUES
@@ -254,7 +240,7 @@ VALUES
 GO
 
 
--- 15. RESERVATION_SERVICE   (FIXED: + PurchasedDateTime; ServiceCharge is computed, so it is not inserted)
+-- 15. RESERVATION_SERVICE
 INSERT INTO RESERVATION_SERVICE
 (
     ReservationID, HotelServiceID, ReservationRoomID,
@@ -264,6 +250,13 @@ VALUES
 (1, 1, 1,    '2026-10-05T08:30:00', 2, 35.00),
 (1, 2, NULL, '2026-10-05T12:00:00', 1, 90.00),
 (5, 6, 6,    '2026-10-26T16:00:00', 1, 120.00);
+(12, 1, 13,   '2026-12-20T08:00:00', 3, 35.00),
+(12, 2, NULL, '2026-12-19T10:00:00', 1, 90.00),
+(13, 6, 14,   '2026-12-16T15:00:00', 1, 120.00),
+(13, 4, 14,   '2026-12-15T20:00:00', 2, 30.00),
+(15, 1, 16,   '2026-11-15T08:30:00', 2, 35.00),
+(15, 3, 16,   '2026-11-15T09:00:00', 1, 15.00),
+(14, 3, 15,   '2026-12-06T10:00:00', 2, 15.00);
 GO
 
 
@@ -304,12 +297,11 @@ INSERT INTO ROOM_MAINTENANCE
     ActualCompletionDate, MaintenanceReason, MaintenanceStatus
 )
 VALUES
-(4, '2026-10-10T09:00:00', '2026-10-12T17:00:00',
- '2026-10-12T15:30:00', 'Air-conditioning repair', 'Completed'),
-(8, '2026-11-20T08:00:00', '2026-11-25T18:00:00',
- NULL, 'Bathroom pipe replacement', 'In Progress'),
-(3, '2026-09-01T09:00:00', '2026-09-02T17:00:00',
- '2026-09-02T16:00:00', 'Door lock replacement', 'Completed');
+(4, '2026-10-10T09:00:00', '2026-10-12T17:00:00', '2026-10-12T15:30:00', 'Air-conditioning repair', 'Completed'),
+(8, '2026-11-20T08:00:00', '2026-11-25T18:00:00', NULL, 'Bathroom pipe replacement', 'In Progress'),
+(3, '2026-09-01T09:00:00', '2026-09-02T17:00:00','2026-09-02T16:00:00', 'Door lock replacement', 'Completed'),
+(3, '2026-12-23T08:00:00', '2027-01-05T17:00:00', NULL, 'Carpet replacement', 'In Progress'),
+(2, '2027-01-15T09:00:00', '2027-01-17T17:00:00', NULL, 'Elevator access repair', 'Scheduled');
 GO
 
 
@@ -340,7 +332,6 @@ GO
 
 
 -- 22. PAYMENT
--- FIXED: bill 1 totals 1430.00 (after the 50.00 discount); second payment 680.00 -> 630.00 so it is not overpaid.
 INSERT INTO PAYMENT
 (
     BillID, PaymentDate, PaymentAmount,

@@ -42,10 +42,10 @@ INNER JOIN HOTEL AS H
 CROSS APPLY
 (
     SELECT
-        -- scheduled check-in = stay date + hotel standard check-in time (HOTEL.CheckInTime)
-        MIN(DATEADD(SECOND,
-                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
-                    CAST(RR.CheckInDate AS DATETIME2))) AS FirstCheckInDateTime
+        -- scheduled check-in = earliest stay date + hotel standard check-in time
+        DATEADD(SECOND,
+                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
+                CAST(MIN(RR.CheckInDate) AS DATETIME2)) AS FirstCheckInDateTime
     FROM RESERVATION_ROOM AS RR
     WHERE RR.ReservationID = R.ReservationID
 ) AS CheckInInfo

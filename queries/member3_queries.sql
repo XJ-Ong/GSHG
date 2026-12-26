@@ -129,7 +129,6 @@ GO
 /* =========================================================
    M3-Q6 (vi) Five reservations with the highest optional-service charges
    in a date range (by purchase date).
-   The seed has only two reservations with services, so two rows are returned.
    ========================================================= */
 DECLARE @StartDate DATE = '2026-10-01';
 DECLARE @EndDate DATE = '2026-12-31';
@@ -152,7 +151,10 @@ GO
 
 /* =========================================================
    M3-Q7 (vii) EXTRA: average, lowest and highest nightly rate by hotel and
-   room category in a date range, with the number of priced nights.
+   room category in a date range, with the number of rate records found.
+   Each ROOM_RATE row is the rate that takes effect on its date, so the
+   average is a simple average of the rate records in the range (not
+   weighted by the number of days each rate applies).
    Helps compare how the two hotels price each category.
    ========================================================= */
 DECLARE @StartDate DATE = '2026-10-01';
@@ -160,7 +162,7 @@ DECLARE @EndDate DATE = '2026-11-30';
 
 SELECT h.HotelName,
        rc.CategoryName,
-       COUNT(*) AS PricedNights,
+       COUNT(*) AS RateRecords,
        CAST(AVG(rt.NightlyRate) AS DECIMAL(10,2)) AS AverageNightlyRate,
        MIN(rt.NightlyRate) AS LowestRate,
        MAX(rt.NightlyRate) AS HighestRate
