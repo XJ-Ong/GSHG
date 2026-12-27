@@ -212,16 +212,12 @@ SELECT
     END AS HotelName,
 
     CASE
-        WHEN GROUPING(CancellationMonth) = 1
-            THEN 'Hotel Subtotal'
-        ELSE DATENAME(
-            MONTH,
-            DATEFROMPARTS(
-                @CancellationYear,
-                CancellationMonth,
-                1
-            )
-        )
+        WHEN GROUPING(CancellationMonth) = 0
+            THEN DATENAME(MONTH,
+                          DATEFROMPARTS(@CancellationYear, CancellationMonth, 1))
+        WHEN GROUPING(HotelID) = 1
+            THEN 'All Months'
+        ELSE 'Hotel Subtotal'
     END AS CancellationMonth,
 
     COUNT(*) AS TotalCancellations
@@ -247,7 +243,7 @@ ORDER BY
     GROUPING(HotelID),
     HotelID,
     GROUPING(CancellationMonth),
-    CancellationMonth;
+    CancellationData.CancellationMonth;
 GO
 
 
