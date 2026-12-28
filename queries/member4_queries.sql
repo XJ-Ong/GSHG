@@ -42,7 +42,8 @@ INNER JOIN HOTEL AS H
 CROSS APPLY
 (
     SELECT
-        -- scheduled check-in = earliest stay date + hotel standard check-in time
+        -- scheduled check-in = earliest stay date + hotel standard check-in time (HOTEL.CheckInTime)
+        -- only MIN() is aggregated; the outer H.CheckInTime is added outside the aggregate (avoids Msg 8124)
         DATEADD(SECOND,
                 DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
                 CAST(MIN(RR.CheckInDate) AS DATETIME2)) AS FirstCheckInDateTime
@@ -146,6 +147,7 @@ GO
    Show the number of no-shows recorded at each hotel
    during a specified date range.
    Sort from highest to lowest.
+   Optimised: NO_SHOW.HotelID removes the join to RESERVATION.
    ========================================================= */
 
 DECLARE @NoShowStartDate DATE = '2026-10-01';
@@ -157,10 +159,8 @@ SELECT
     COUNT(NS.NoShowID) AS TotalNoShows
 
 FROM HOTEL AS H
-INNER JOIN RESERVATION AS R
-    ON H.HotelID = R.HotelID
 INNER JOIN NO_SHOW AS NS
-    ON R.ReservationID = NS.ReservationID      -- NO_SHOW is per reservation
+    ON H.HotelID = NS.HotelID      -- HotelID is duplicated in NO_SHOW (denormalisation), so RESERVATION is not joined
 
 WHERE NS.NoShowDate >= @NoShowStartDate
   AND NS.NoShowDate < DATEADD(DAY, 1, @NoShowEndDate)
@@ -180,6 +180,7 @@ GO
    Show cancellation counts by hotel and month for a
    specified year, including hotel subtotals and grand total.
    Uses ROLLUP.
+   Optimised: CANCELLATION.HotelID removes the join to RESERVATION.
    ========================================================= */
 
 DECLARE @CancellationYear INT = 2026;
@@ -192,10 +193,8 @@ DECLARE @CancellationYear INT = 2026;
         MONTH(C.CancellationDate) AS CancellationMonth
 
     FROM CANCELLATION AS C
-    INNER JOIN RESERVATION AS R
-        ON C.ReservationID = R.ReservationID
     INNER JOIN HOTEL AS H
-        ON R.HotelID = H.HotelID
+        ON C.HotelID = H.HotelID
 
     WHERE C.CancellationDate >=
           DATEFROMPARTS(@CancellationYear, 1, 1)
@@ -213,8 +212,7 @@ SELECT
 
     CASE
         WHEN GROUPING(CancellationMonth) = 0
-            THEN DATENAME(MONTH,
-                          DATEFROMPARTS(@CancellationYear, CancellationMonth, 1))
+            THEN DATENAME(MONTH, DATEFROMPARTS(@CancellationYear, CancellationMonth, 1))
         WHEN GROUPING(HotelID) = 1
             THEN 'All Months'
         ELSE 'Hotel Subtotal'
