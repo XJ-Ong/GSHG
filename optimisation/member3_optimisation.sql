@@ -1,31 +1,37 @@
 /*
  Member      : Member 3
  Item        : Optimisation Strategy
- Purpose     : Speed up the service-revenue and rate reports (M3-Q1 to M3-Q7)
- Approach    : Covering nonclustered indexes. Each one contains every column its query reads,
-               so SQL Server answers from the index alone and never goes back to the table (no key lookups).
- Justification : The service reports filter by purchase date or by hotel service and then add up
-                 Quantity * UnitPrice. A covering index on RESERVATION_SERVICE(PurchasedDateTime) turns the
-                 monthly and date-range reports into index range scans. An index on HotelServiceID makes
-                 the "never purchased" anti-join (Q3) and the revenue joins (Q4, Q5) cheap.
-                 ROOM_RATE is searched by date range in Q1 and Q7 and gets a date-leading covering index.
- Depends on  : RESERVATION_SERVICE, HOTEL_SERVICE, ROOM_RATE
+ Purpose     : Report optional-service charges and nightly rates (M3-Q1 to M3-Q7)
+ Approach    : Precompute service charges and support the reports with covering nonclustered indexes.
+               In schema/create_tables.sql, RESERVATION_SERVICE defines ServiceCharge as
+               (Quantity * UnitPrice) PERSISTED. SQL Server stores the amount for each purchase
+               and updates it when the quantity or purchase price changes.
+ Justification : Q2 reads the charge directly. Q4, Q5 and Q6 sum the same amounts.
+                 Persisting the charge costs storage and work on writes. Including it in the
+                 indexes below can reduce lookups when SQL Server uses those indexes.
+                 Q2 also displays Quantity and UnitPrice, so the reservation index retains both.
+ Depends on  : RESERVATION_SERVICE, ROOM_RATE
 */
 
 USE GSHG;
 GO
 
--- ServiceCharge is a persisted computed column, so these options must be ON when creating the index
+-- Required session settings for indexes that include a computed column.
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET NUMERIC_ROUNDABORT OFF;
 GO
 
--- 1. Date-range service reports (Q4, Q5, Q6)
+-- 1. Date-range service reports (Q4, Q6)
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RESERVATION_SERVICE_PurchasedDate' AND object_id = OBJECT_ID('dbo.RESERVATION_SERVICE'))
 BEGIN
     CREATE NONCLUSTERED INDEX IX_RESERVATION_SERVICE_PurchasedDate
     ON dbo.RESERVATION_SERVICE (PurchasedDateTime)
-    INCLUDE (ReservationID, HotelServiceID, Quantity, UnitPrice, ServiceCharge);
+    INCLUDE (ReservationID, HotelServiceID, ServiceCharge);
 END
 GO
 
@@ -34,7 +40,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RESERVATION_SERVICE_Ho
 BEGIN
     CREATE NONCLUSTERED INDEX IX_RESERVATION_SERVICE_HotelService
     ON dbo.RESERVATION_SERVICE (HotelServiceID)
-    INCLUDE (ReservationID, PurchasedDateTime, Quantity, UnitPrice);
+    INCLUDE (ReservationID, PurchasedDateTime, ServiceCharge);
 END
 GO
 
@@ -43,11 +49,11 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_RESERVATION_SERVICE_Re
 BEGIN
     CREATE NONCLUSTERED INDEX IX_RESERVATION_SERVICE_Reservation
     ON dbo.RESERVATION_SERVICE (ReservationID)
-    INCLUDE (HotelServiceID, PurchasedDateTime, Quantity, UnitPrice);
+    INCLUDE (HotelServiceID, PurchasedDateTime, Quantity, UnitPrice, ServiceCharge);
 END
 GO
 
--- 4. Rate range scans by date (Q1, Q7); the hotel + category + date key is already covered by UQ_ROOM_RATE
+-- 4. Date-range rate summary (Q7). Q1 can use UQ_ROOM_RATE for hotel and category.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ROOM_RATE_RateDate' AND object_id = OBJECT_ID('dbo.ROOM_RATE'))
 BEGIN
     CREATE NONCLUSTERED INDEX IX_ROOM_RATE_RateDate

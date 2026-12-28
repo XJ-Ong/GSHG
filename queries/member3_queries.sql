@@ -3,8 +3,9 @@
  Item        : 7 SQL Queries (M3-Q1 to M3-Q7)
  Purpose     : Room rates and optional services
  Depends on  : GSHG schema and seed data
- Conventions : Service charge = Quantity * UnitPrice (the price stored when the service was bought, so later price
-               changes do not alter old charges). Reservations with status 'Cancelled' are excluded from revenue.
+ Conventions : Q2, Q4, Q5 and Q6 use the persisted ServiceCharge (Quantity * UnitPrice).
+               UnitPrice is recorded at purchase, so later changes to hotel prices do not alter old charges.
+               Reservations with status 'Cancelled' are excluded from revenue.
 */
 
 USE GSHG;
@@ -42,7 +43,7 @@ SELECT rs.ReservationID,
        hs.ChargingBasis,
        rs.Quantity,
        rs.UnitPrice,
-       rs.Quantity * rs.UnitPrice AS CalculatedCharge,
+       rs.ServiceCharge AS CalculatedCharge,
        rs.PurchasedDateTime
 FROM RESERVATION_SERVICE rs
 JOIN HOTEL_SERVICE hs ON hs.HotelServiceID = rs.HotelServiceID
@@ -91,7 +92,7 @@ SELECT h.HotelID, h.HotelName,
        ISNULL(SUM(x.Charge), 0) AS BreakfastValueSold
 FROM HOTEL h
 LEFT JOIN (
-        SELECT hs.HotelID, rs.Quantity * rs.UnitPrice AS Charge
+        SELECT hs.HotelID, rs.ServiceCharge AS Charge
         FROM RESERVATION_SERVICE rs
         JOIN HOTEL_SERVICE hs ON hs.HotelServiceID = rs.HotelServiceID
         JOIN SERVICE s ON s.ServiceID = hs.ServiceID
@@ -114,7 +115,7 @@ SELECT CASE WHEN GROUPING(h.HotelName) = 1 THEN '== GRAND TOTAL ==' ELSE h.Hotel
        CASE WHEN GROUPING(h.HotelName) = 1 THEN ''
             WHEN GROUPING(s.ServiceType) = 1 THEN 'Hotel subtotal'
             ELSE s.ServiceType END AS ServiceType,
-       SUM(rs.Quantity * rs.UnitPrice) AS ServiceRevenue
+       SUM(rs.ServiceCharge) AS ServiceRevenue
 FROM RESERVATION_SERVICE rs
 JOIN RESERVATION r ON r.ReservationID = rs.ReservationID
 JOIN HOTEL_SERVICE hs ON hs.HotelServiceID = rs.HotelServiceID
@@ -137,7 +138,7 @@ SELECT TOP (5)
        rs.ReservationID,
        CONCAT(g.FirstName, ' ', g.LastName) AS GuestName,
        COUNT(*) AS ServicePurchases,
-       SUM(rs.Quantity * rs.UnitPrice) AS TotalServiceCharge
+       SUM(rs.ServiceCharge) AS TotalServiceCharge
 FROM RESERVATION_SERVICE rs
 JOIN RESERVATION r ON r.ReservationID = rs.ReservationID
 JOIN GUEST g ON g.GuestID = r.GuestID
