@@ -72,7 +72,7 @@ GO
    M5-Q3 (iii) Rooms currently under maintenance.
    "Currently" = started and not yet completed (ActualCompletionDate IS NULL).
    OverdueDays shows how long past the expected completion date the work is.
-   Default seed: Johor Bahru room 404
+   Default seed (2026-12-30): GSHG Kuala Lumpur room 301 and GSHG Singapore room 404 (35 days overdue)
    ========================================================= */
 SELECT h.HotelName,
        rm.RoomNumber,
@@ -92,7 +92,8 @@ GO
 
 /* =========================================================
    M5-Q4 (iv) Rooms with no completed stays in a date range.
-   A completed stay = a room line on a Checked Out reservation whose stay overlaps the range.
+   A completed stay = a room line on a Checked Out reservation whose scheduled stay
+   [CheckInDate, CheckOutDate) overlaps [@StartDate, @EndDate + 1 day).
    Default: 2026-10-01 to 2026-12-31
    ========================================================= */
 DECLARE @StartDate DATE = '2026-10-01';
@@ -124,8 +125,8 @@ DECLARE @Year INT = 2026;
 DECLARE @Month INT = 10;
 DECLARE @MonthStart DATE = DATEFROMPARTS(@Year, @Month, 1);
 
-SELECT CASE WHEN GROUPING(h.HotelName) = 1 THEN '== GRAND TOTAL ==' ELSE h.HotelName END AS HotelName,
-       CASE WHEN GROUPING(h.HotelName) = 1 THEN ''
+SELECT CASE WHEN GROUPING(h.HotelID) = 1 THEN '== GRAND TOTAL ==' ELSE MAX(h.HotelName) END AS HotelName,
+       CASE WHEN GROUPING(h.HotelID) = 1 THEN ''
             WHEN GROUPING(p.PaymentMethod) = 1 THEN 'Hotel subtotal'
             ELSE p.PaymentMethod END AS PaymentMethod,
        SUM(CASE WHEN p.PaymentType = 'Payment' THEN p.PaymentAmount ELSE 0 END) AS PaymentsReceived,
@@ -137,8 +138,8 @@ JOIN RESERVATION r ON r.ReservationID = b.ReservationID
 JOIN HOTEL h ON h.HotelID = r.HotelID
 WHERE p.PaymentDate >= @MonthStart
   AND p.PaymentDate <  DATEADD(MONTH, 1, @MonthStart)
-GROUP BY ROLLUP (h.HotelName, p.PaymentMethod)
-ORDER BY GROUPING(h.HotelName), h.HotelName, GROUPING(p.PaymentMethod), p.PaymentMethod;
+GROUP BY ROLLUP (h.HotelID, p.PaymentMethod)
+ORDER BY GROUPING(h.HotelID), MAX(h.HotelName), GROUPING(p.PaymentMethod), p.PaymentMethod;
 GO
 
 
@@ -146,7 +147,9 @@ GO
    M5-Q6 (vi) Hotel with the highest revenue from completed stays in a quarter.
    Revenue = bill total (rooms + services + extras - discounts) of Checked Out reservations
    whose check-out date falls in the quarter. Ties are kept.
-   Default: 2026 Q4 -> Kuala Lumpur (1430.00) ahead of Johor Bahru (805.00)
+   CompletedStays counts Checked Out reservations (one bill per reservation), not individual rooms.
+   Default: 2026 Q4 -> Kuala Lumpur (1430.00), ahead of Jakarta (860.00),
+            Singapore (805.00) and Bangkok (804.00)
    ========================================================= */
 DECLARE @Year INT = 2026;
 DECLARE @Quarter INT = 4;
@@ -170,7 +173,7 @@ JOIN BILL b ON b.ReservationID = c.ReservationID
 CROSS APPLY (SELECT SUM(LineAmount) AS BillTotal FROM BILL_LINE WHERE BillID = b.BillID) t
 WHERE c.CheckOutDate >= @QuarterStart
   AND c.CheckOutDate <  @QuarterEnd
-GROUP BY h.HotelName
+GROUP BY h.HotelID, h.HotelName
 ORDER BY SUM(t.BillTotal) DESC;
 GO
 

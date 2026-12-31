@@ -30,6 +30,27 @@ BEGIN CATCH
 END CATCH;
 GO
 
+PRINT '=== CONSTRAINT: payment type must be Payment or Refund (expect BLOCK) ===';
+BEGIN TRY
+    INSERT INTO PAYMENT (BillID, PaymentAmount, PaymentMethod, PaymentType) VALUES (2, 10.00, 'Cash', 'Invalid');
+    PRINT '   UNEXPECTED: insert succeeded.';
+END TRY
+BEGIN CATCH
+    PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+END CATCH;
+GO
+
+PRINT '=== CONSTRAINT: bill line type must be a known value (expect BLOCK) ===';
+BEGIN TRY
+    INSERT INTO BILL_LINE (BillID, LineType, Description, Quantity, UnitPrice, LineAmount)
+    VALUES (2, 'Unknown', 'Bad type', 1, 10.00, 10.00);
+    PRINT '   UNEXPECTED: insert succeeded.';
+END TRY
+BEGIN CATCH
+    PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+END CATCH;
+GO
+
 PRINT '=== CONSTRAINT: maintenance cannot end before it starts (expect BLOCK) ===';
 BEGIN TRY
     INSERT INTO ROOM_MAINTENANCE (RoomID, MaintenanceStartDate, ExpectedCompletionDate, MaintenanceReason, MaintenanceStatus)
@@ -58,6 +79,31 @@ BEGIN TRY
 END TRY
 BEGIN CATCH
     PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+END CATCH;
+GO
+
+PRINT '=== TRIGGER: bill line must not reduce a paid bill below net payments (expect ROLLBACK) ===';
+BEGIN TRY
+    INSERT INTO BILL_LINE (BillID, LineType, Description, Quantity, UnitPrice, LineAmount)
+    VALUES (1, 'Discount', 'Excessive discount', 1, -500.00, -500.00);
+    PRINT '   UNEXPECTED: insert succeeded.';
+END TRY
+BEGIN CATCH
+    PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+END CATCH;
+GO
+
+PRINT '=== TRIGGER: moving a payment between bills must keep both bills valid (expect ROLLBACK) ===';
+BEGIN TRAN;
+BEGIN TRY
+    UPDATE PAYMENT SET PaymentAmount = 100.00 WHERE PaymentID = 1;
+    UPDATE PAYMENT SET BillID = 1 WHERE PaymentID = 3;
+    PRINT '   UNEXPECTED: update succeeded.';
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 END CATCH;
 GO
 
@@ -92,8 +138,22 @@ BEGIN CATCH
 END CATCH;
 GO
 
+PRINT '=== PROCEDURE: discount larger than the charges (expect THROW 55005) ===';
+BEGIN TRAN;
+    UPDATE RESERVATION SET ReservationStatus = 'Checked Out' WHERE ReservationID = 12;
+    BEGIN TRY
+        EXEC sp_GenerateFinalBill @ReservationID = 12, @DiscountAmount = 2000.00;
+        PRINT '   UNEXPECTED: bill created.';
+    END TRY
+    BEGIN CATCH
+        PRINT '   BLOCKED -> ' + ERROR_MESSAGE();
+    END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK;
+GO
+
 PRINT '=== PROCEDURE: create a bill for reservation 12 after pretending it checked out (rolled back at the end) ===';
--- Reservation 12: one Suite room, 1500.00. With a 100.00 discount the expected total is 1400.00.
+-- Reservation 12: one Suite room (1500.00) + services (105.00 + 90.00).
+-- With a 100.00 discount the expected total is 1595.00.
 BEGIN TRAN;
     UPDATE RESERVATION SET ReservationStatus = 'Checked Out' WHERE ReservationID = 12;
     EXEC sp_GenerateFinalBill @ReservationID = 12, @DiscountAmount = 100.00, @DiscountDescription = 'Loyalty discount';

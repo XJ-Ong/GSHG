@@ -10,7 +10,7 @@
                    Room       one line per booked room (stored RoomCharge snapshot),
                    Service    one line per optional-service purchase,
                    Extra Item one line per extra bed / baby cot,
-                   Discount   one negative line if @DiscountAmount > 0;
+                   Discount   one negative line if @DiscountAmount > 0 (rejected if it exceeds the charges);
                - returns the bill summary (total, paid, outstanding balance).
  Justification : Billing touches four tables. One transaction guarantees the bill is either complete or not
                  created at all, and bill lines always use the prices stored at the time of the stay.
@@ -74,7 +74,10 @@ BEGIN
         JOIN EXTRA_ITEM ei ON ei.ExtraItemID = hei.ExtraItemID
         WHERE rr.ReservationID = @ReservationID;
 
-        -- Discount (negative line)
+        -- Discount (negative line; must not make the bill negative)
+        IF @DiscountAmount > ISNULL((SELECT SUM(LineAmount) FROM BILL_LINE WHERE BillID = @BillID), 0)
+            THROW 55005, 'DiscountAmount cannot exceed the total charges on the bill.', 1;
+
         IF @DiscountAmount > 0
             INSERT INTO BILL_LINE (BillID, LineType, Description, Quantity, UnitPrice, LineAmount)
             VALUES (@BillID, 'Discount', @DiscountDescription, 1, -@DiscountAmount, -@DiscountAmount);
@@ -82,16 +85,15 @@ BEGIN
         COMMIT TRANSACTION;
 
         SELECT b.BillID, b.ReservationID, b.BillStatus,
-               SUM(bl.LineAmount) AS BillTotal,
+               ISNULL(t.BillTotal, 0) AS BillTotal,
                ISNULL(p.NetPaid, 0) AS NetPaid,
-               SUM(bl.LineAmount) - ISNULL(p.NetPaid, 0) AS OutstandingBalance
+               ISNULL(t.BillTotal, 0) - ISNULL(p.NetPaid, 0) AS OutstandingBalance
         FROM BILL b
-        JOIN BILL_LINE bl ON bl.BillID = b.BillID
+        OUTER APPLY (SELECT SUM(LineAmount) AS BillTotal FROM BILL_LINE WHERE BillID = b.BillID) t
         OUTER APPLY (
             SELECT SUM(CASE WHEN PaymentType = 'Refund' THEN -PaymentAmount ELSE PaymentAmount END) AS NetPaid
             FROM PAYMENT WHERE BillID = b.BillID) p
-        WHERE b.BillID = @BillID
-        GROUP BY b.BillID, b.ReservationID, b.BillStatus, p.NetPaid;
+        WHERE b.BillID = @BillID;
     END TRY
     BEGIN CATCH
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;

@@ -28,11 +28,21 @@ DROP INDEX IF EXISTS IX_BILL_LINE_Bill_Type    ON dbo.BILL_LINE;
 DROP INDEX IF EXISTS IX_ROOM_MAINTENANCE_Open  ON dbo.ROOM_MAINTENANCE;
 GO
 
+-- 0b. Support BILL_LINE lookups by bill (trg_ValidateBillLineBalance, trg_ValidatePaymentBalance, Q1/Q2/Q6)
+DROP INDEX IF EXISTS IX_BILL_LINE_Bill ON dbo.BILL_LINE;
+GO
+CREATE NONCLUSTERED INDEX IX_BILL_LINE_Bill
+ON dbo.BILL_LINE (BillID)
+INCLUDE (LineType, LineAmount);
+GO
+
 -- 1. Partition function: one partition per month (RANGE RIGHT = the boundary date starts a new partition)
---    P1: before 2026-10-01 | P2: Oct 2026 | P3: Nov 2026 | P4: Dec 2026 | P5: 2027-01-01 onward
+--    P1: before 2026-10-01 | P2: Oct 2026 | P3: Nov 2026 | P4: Dec 2026
+--    P5: Jan 2027 | P6: Feb 2027 | P7: 2027-03-01 onward
 IF NOT EXISTS (SELECT 1 FROM sys.partition_functions WHERE name = 'pf_PaymentMonth')
     CREATE PARTITION FUNCTION pf_PaymentMonth (DATETIME2)
-    AS RANGE RIGHT FOR VALUES ('2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01');
+    AS RANGE RIGHT FOR VALUES ('2026-10-01', '2026-11-01', '2026-12-01',
+                               '2027-01-01', '2027-02-01', '2027-03-01');
 GO
 
 -- 2. Partition scheme: maps the partitions to a filegroup (all on PRIMARY here)
@@ -84,7 +94,7 @@ INCLUDE (PaymentAmount, PaymentType)
 ON ps_PaymentMonth (PaymentDate);
 GO
 
--- 5. Verify: rows per partition (seed data: 4 payments, all in October 2026 = partition 2)
+-- 5. Verify: rows per partition (seed data: 7 payments, all in October 2026 = partition 2)
 SELECT p.partition_number,
        p.rows,
        CASE WHEN p.partition_number = 1 THEN NULL

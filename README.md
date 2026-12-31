@@ -64,6 +64,8 @@ File naming: `memberN_<item>.sql` (for example `member3_trigger.sql`).
 
 The database is **not** stored in Git. Only the scripts are. Everyone builds their own local copy by running the scripts by hand, in the order below.
 
+**One-shot option:** open `schema/run_all.sql` in SSMS and press **F5** on the whole file. It contains all setup scripts inlined in the correct order (schema → constraints → procedures → triggers → seed data → optimisation), with an `IF DB_ID('GSHG') IS NOT NULL` check that drops and recreates the database so it can be re-run without errors. It excludes `queries/` and `tests/`, which you run separately.
+
 1. Clone the repo and open SSMS. Connect to your local SQL Server instance.
 2. Open the first script with **File > Open > File**.
 3. Check the database selected in the toolbar dropdown matches the script (the `create_database.sql` script creates the database; every later script should run against it).
