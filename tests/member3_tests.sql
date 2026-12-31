@@ -77,5 +77,46 @@ WHERE HotelID = 1 AND RoomCategoryID = 1 AND RateDate BETWEEN '2027-01-01' AND '
 PRINT '   (cleanup) generated rates removed.';
 GO
 
+/* =========================================================
+   OPTIMISATION: Verify persisted computed column
+   ========================================================= */
+
+SELECT
+    name AS ColumnName,
+    definition AS CalculationFormula,
+    is_persisted AS IsPersisted
+FROM sys.computed_columns
+WHERE object_id = OBJECT_ID('dbo.RESERVATION_SERVICE')
+AND name = 'ServiceCharge';
+
+SELECT
+    ReservationServiceID,
+    Quantity,
+    UnitPrice,
+    ServiceCharge
+FROM RESERVATION_SERVICE;
+GO
+
+/* =========================================================
+   OPTIMISATION: Verify nonclustered indexes
+   ========================================================= */
+
+SELECT
+    OBJECT_NAME(i.object_id) AS TableName,
+    i.name AS IndexName,
+    i.type_desc AS IndexType,
+    i.has_filter,
+    i.filter_definition
+FROM sys.indexes i
+WHERE i.name IN (
+    'IX_RESERVATION_SERVICE_PurchasedDate',
+    'IX_RESERVATION_SERVICE_HotelService',
+    'IX_RESERVATION_SERVICE_Reservation',
+    'IX_ROOM_RATE_RateDate'
+)
+ORDER BY TableName, IndexName;
+
+
 PRINT 'All Member 3 tests complete. Seed data unchanged.';
 GO
+
