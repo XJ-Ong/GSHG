@@ -13,6 +13,10 @@ GO
    List reservations cancelled less than 48 hours before
    scheduled check-in, showing the applicable cancellation
    charge.
+
+   Scheduled check-in = earliest stay date + hotel standard
+   check-in time (HOTEL.CheckInTime). Only MIN() is aggregated;
+   the check-in time is added outside the aggregate (avoids Msg 8124).
    ========================================================= */
 
 SELECT
@@ -42,8 +46,6 @@ INNER JOIN HOTEL AS H
 CROSS APPLY
 (
     SELECT
-        -- scheduled check-in = earliest stay date + hotel standard check-in time (HOTEL.CheckInTime)
-        -- only MIN() is aggregated; the outer H.CheckInTime is added outside the aggregate (avoids Msg 8124)
         DATEADD(SECOND,
                 DATEDIFF(SECOND, CAST('00:00:00' AS TIME), H.CheckInTime),
                 CAST(MIN(RR.CheckInDate) AS DATETIME2)) AS FirstCheckInDateTime
