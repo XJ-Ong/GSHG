@@ -82,7 +82,6 @@ GO
 /* =========================================================
    M3-Q4 (iv) Total value of breakfast packages sold by each hotel in a month.
    Hotels with no breakfast sales still appear with 0.00.
-   Default: October 2026 -> Kuala Lumpur 70.00, Johor Bahru 0.00
    ========================================================= */
 DECLARE @Year INT = 2026;
 DECLARE @Month INT = 10;
@@ -156,7 +155,7 @@ GO
    Each ROOM_RATE row is the rate that takes effect on its date, so the
    average is a simple average of the rate records in the range (not
    weighted by the number of days each rate applies).
-   Helps compare how the two hotels price each category.
+   Helps compare how hotels price each room category.
    ========================================================= */
 DECLARE @StartDate DATE = '2026-10-01';
 DECLARE @EndDate DATE = '2026-11-30';
