@@ -474,43 +474,47 @@ GO
 /*
  Member      : Member 1
  Item        : Constraint
- Purpose     : Stop impossible stay dates and impossible actual check-in / check-out times
- Business rule supported : Stay dates must be valid; availability checks (overlap tests) assume CheckOutDate > CheckInDate
- Approach    : CHECK constraints on RESERVATION_ROOM, added only if they do not already exist
- Justification : The overlap test used by the availability query and trigger
+ Purpose     : Stop impossible stay dates, impossible check-in / check-out times and unknown reservation statuses
+ Business rule supported : A stay has at least one night; a guest cannot check out without checking in first;
+                           "A reservation may be Pending, Confirmed, Checked In, Checked Out, or Cancelled"
+ Approach    : CHECK constraints on RESERVATION_ROOM and RESERVATION. Each one is dropped first if it exists,
+               so the script can be re-run and the latest version always applies.
+ Justification : The overlap test used by the availability query, trigger and procedure
                  (existing.CheckInDate < new.CheckOutDate AND existing.CheckOutDate > new.CheckInDate)
-                 only works when every stay has at least one night. A CHECK is enforced by the engine
-                 on every insert/update, so no application code can bypass it.
- Depends on  : RESERVATION_ROOM
+                 only works when every stay has at least one night. Several queries look for an exact status
+                 (M1-Q2, M1-Q5, M1-Q6), so a misspelt one would be missing from them without any error.
+                 Each rule needs only the row being saved, so a CHECK is enough. The engine applies it to every
+                 insert and update, so no application code can bypass it. A trigger would need more code for the same result.
+ Depends on  : RESERVATION_ROOM, RESERVATION
 */
 
 USE GSHG;
 GO
 
 -- 1. A stay must have at least one night
-IF NOT EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE name = 'CK_RESERVATION_ROOM_StayDates'
-      AND parent_object_id = OBJECT_ID('dbo.RESERVATION_ROOM')
-)
-BEGIN
-    ALTER TABLE dbo.RESERVATION_ROOM
-    ADD CONSTRAINT CK_RESERVATION_ROOM_StayDates
-    CHECK (CheckOutDate > CheckInDate);
-END
+ALTER TABLE dbo.RESERVATION_ROOM DROP CONSTRAINT IF EXISTS CK_RESERVATION_ROOM_StayDates;
+GO
+ALTER TABLE dbo.RESERVATION_ROOM
+ADD CONSTRAINT CK_RESERVATION_ROOM_StayDates
+CHECK (CheckOutDate > CheckInDate);
 GO
 
--- 2. Actual check-out cannot be earlier than actual check-in (both may be NULL until they happen)
-IF NOT EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE name = 'CK_RESERVATION_ROOM_ActualTimes'
-      AND parent_object_id = OBJECT_ID('dbo.RESERVATION_ROOM')
-)
-BEGIN
-    ALTER TABLE dbo.RESERVATION_ROOM
-    ADD CONSTRAINT CK_RESERVATION_ROOM_ActualTimes
-    CHECK (ActualCheckIn IS NULL OR ActualCheckOut IS NULL OR ActualCheckOut > ActualCheckIn);
-END
+-- 2. An actual check-out needs an actual check-in, and must be later than it (both are NULL until they happen)
+ALTER TABLE dbo.RESERVATION_ROOM DROP CONSTRAINT IF EXISTS CK_RESERVATION_ROOM_ActualTimes;
+GO
+ALTER TABLE dbo.RESERVATION_ROOM
+ADD CONSTRAINT CK_RESERVATION_ROOM_ActualTimes
+CHECK (ActualCheckOut IS NULL
+       OR (ActualCheckIn IS NOT NULL AND ActualCheckOut > ActualCheckIn));
+GO
+
+-- 3. Only the five statuses in the case study are allowed
+ALTER TABLE dbo.RESERVATION DROP CONSTRAINT IF EXISTS CK_RESERVATION_Status;
+GO
+ALTER TABLE dbo.RESERVATION
+ADD CONSTRAINT CK_RESERVATION_Status
+CHECK (ReservationStatus IN ('Pending', 'Confirmed', 'Checked In',
+                             'Checked Out', 'Cancelled'));
 GO
 
 /* ==================== constraints/member2_constraint.sql ==================== */
@@ -682,20 +686,25 @@ END
 GO
 
 /* ==================== procedures/member1_procedure.sql ==================== */
- /*
+/*
  Member      : Member 1
  Item        : Stored Procedure
  Purpose     : Assign the first available physical room to a booked room line
- Business rule supported : A room cannot be assigned to overlapping active stays; maintenance blocks assignment;
-                           accessible rooms are given only to guests who asked for one
- Approach    : sp_AssignAvailableRoom(@ReservationRoomID) finds the lowest room number in the reservation's hotel
-               and booked category that has no overlapping non-cancelled stay and no overlapping maintenance,
-               prefers an accessible room when the guest requested one, and updates RESERVATION_ROOM.RoomID.
-               The search and the update are in one transaction with UPDLOCK/HOLDLOCK so two sessions cannot
-               pick the same room at the same time.
- Justification : Centralises the allocation logic in the database so every application allocates rooms the same way.
-               trg_ValidateRoomAssignment remains as the safety net.
- Depends on  : RESERVATION_ROOM, RESERVATION, ROOM, ROOM_MAINTENANCE
+ Business rule supported : "A room cannot be assigned to overlapping active stays"; maintenance blocks assignment;
+                           "Accessible rooms can be requested but may only be assigned to guests when the room is available"
+ Approach    : sp_AssignAvailableRoom(@ReservationRoomID) works in one transaction:
+               1. read and lock the booked room line, and check that it can still be given a room,
+               2. lock the row of the hotel, so that calls for the same hotel run one after another,
+               3. find the lowest room number with no overlapping stay and no overlapping maintenance.
+                  A guest who asked for an accessible room only gets an accessible room. Other guests get one
+                  only when no ordinary room is free,
+               4. save the room in RESERVATION_ROOM.RoomID and return the result.
+               If any step fails, the whole transaction is rolled back and the error is passed to the caller.
+ Justification : The hotel is locked BEFORE the search. A second clerk of the same hotel waits at step 2, then searches
+                 and sees the first clerk's booking, so both cannot get the same room. Other hotels are not held up.
+                 Keeping the search in the database means every application allocates rooms the same way.
+                 trg_ValidateRoomAssignment remains as the safety net.
+ Depends on  : RESERVATION_ROOM, RESERVATION, ROOM, ROOM_CATEGORY, HOTEL, ROOM_MAINTENANCE
 */
 
 USE GSHG;
@@ -711,59 +720,87 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        DECLARE @ReservationID INT, @HotelID INT, @CategoryID INT, @CheckIn DATE, @CheckOut DATE,
-                @NeedAccessible BIT, @CurrentRoomID INT, @Status VARCHAR(20);
+        DECLARE @ReservationID INT, @HotelID INT, @CategoryID INT,
+                @CheckIn DATE, @CheckOut DATE, @NeedAccessible BIT,
+                @CurrentRoomID INT, @Status VARCHAR(20);
 
-        SELECT @ReservationID = rr.ReservationID, @HotelID = r.HotelID, @CategoryID = rr.RoomCategoryID,
+        -- 1. Read the booking line and lock it, so two sessions cannot work
+        --    on the same line
+        SELECT @ReservationID = rr.ReservationID, @HotelID = r.HotelID,
+               @CategoryID = rr.RoomCategoryID,
                @CheckIn = rr.CheckInDate, @CheckOut = rr.CheckOutDate,
-               @NeedAccessible = rr.RequiresAccessibleRoom, @CurrentRoomID = rr.RoomID,
-               @Status = r.ReservationStatus
-        FROM RESERVATION_ROOM rr
+               @NeedAccessible = rr.RequiresAccessibleRoom,
+               @CurrentRoomID = rr.RoomID, @Status = r.ReservationStatus
+        FROM RESERVATION_ROOM rr WITH (UPDLOCK)
         JOIN RESERVATION r ON r.ReservationID = rr.ReservationID
         WHERE rr.ReservationRoomID = @ReservationRoomID;
 
         IF @ReservationID IS NULL
             THROW 51001, 'Invalid ReservationRoomID: record does not exist.', 1;
         IF @Status NOT IN ('Pending', 'Confirmed')
-            THROW 51002, 'Only Pending or Confirmed reservations can be given a room.', 1;
+            THROW 51002,
+                'Only Pending or Confirmed reservations can be given a room.',
+                1;
         IF @CurrentRoomID IS NOT NULL
-            THROW 51003, 'This booked room already has a physical room assigned.', 1;
+            THROW 51003,
+                'This booked room already has a physical room assigned.',
+                1;
 
+        -- 2. Lock the row of the hotel. Another call for the same hotel waits
+        --    here until this transaction ends, then searches the up-to-date
+        --    data. Calls for other hotels do not have to wait.
+        DECLARE @LockedHotelID INT;
+        SELECT @LockedHotelID = HotelID
+        FROM HOTEL WITH (UPDLOCK)
+        WHERE HotelID = @HotelID;
+
+        -- 3. Lowest room number that is free for the whole stay
         DECLARE @RoomID INT;
 
         SELECT TOP (1) @RoomID = rm.RoomID
-        FROM ROOM rm WITH (UPDLOCK, HOLDLOCK)
+        FROM ROOM rm
         WHERE rm.HotelID = @HotelID
           AND rm.RoomCategoryID = @CategoryID
           AND (@NeedAccessible = 0 OR rm.IsAccessible = 1)
-          AND NOT EXISTS (   -- no overlapping active stay
+          -- no overlapping stay (a cancelled one does not hold the room)
+          AND NOT EXISTS (
                 SELECT 1
                 FROM RESERVATION_ROOM o
                 JOIN RESERVATION ro ON ro.ReservationID = o.ReservationID
                 WHERE o.RoomID = rm.RoomID
-                  AND o.ReservationRoomID <> @ReservationRoomID
                   AND ro.ReservationStatus <> 'Cancelled'
-                  AND o.CheckInDate  < @CheckOut
-                  AND o.CheckOutDate > @CheckIn)
-          AND NOT EXISTS (   -- no overlapping maintenance
+                  AND o.CheckInDate < @CheckOut
+                  AND ISNULL(CAST(o.ActualCheckOut AS DATE),
+                             o.CheckOutDate) > @CheckIn)
+          -- no overlapping maintenance (an overdue job still blocks the room)
+          AND NOT EXISTS (
                 SELECT 1
                 FROM ROOM_MAINTENANCE m
                 WHERE m.RoomID = rm.RoomID
                   AND m.MaintenanceStartDate < CAST(@CheckOut AS DATETIME2)
-                  AND ISNULL(m.ActualCompletionDate, m.ExpectedCompletionDate) > CAST(@CheckIn AS DATETIME2))
-        ORDER BY rm.IsAccessible ASC,   -- keep accessible rooms free for guests who need them
+                  AND (m.ActualCompletionDate > CAST(@CheckIn AS DATETIME2)
+                       OR (m.ActualCompletionDate IS NULL
+                           AND (m.ExpectedCompletionDate
+                                    > CAST(@CheckIn AS DATETIME2)
+                                OR m.ExpectedCompletionDate < SYSDATETIME()))))
+        ORDER BY rm.IsAccessible ASC,   -- keep accessible rooms for last
                  rm.RoomNumber ASC;
 
-        -- If an accessible room was required, the filter above already limits to accessible rooms.
         IF @RoomID IS NULL
-            THROW 51004, 'No available room of the booked category for these dates.', 1;
+            THROW 51004,
+                'No available room of the booked category for these dates.',
+                1;
 
-        UPDATE RESERVATION_ROOM SET RoomID = @RoomID WHERE ReservationRoomID = @ReservationRoomID;
+        -- 4. Save the room (this fires trg_ValidateRoomAssignment)
+        UPDATE RESERVATION_ROOM
+        SET RoomID = @RoomID
+        WHERE ReservationRoomID = @ReservationRoomID;
 
         COMMIT TRANSACTION;
 
-        SELECT rr.ReservationRoomID, rr.ReservationID, h.HotelName, rm.RoomNumber, rc.CategoryName,
-               rr.CheckInDate, rr.CheckOutDate, rm.IsAccessible,
+        SELECT rr.ReservationRoomID, rr.ReservationID, h.HotelName,
+               rm.RoomNumber, rc.CategoryName, rr.CheckInDate,
+               rr.CheckOutDate, rm.IsAccessible,
                'Room assigned successfully.' AS StatusMessage
         FROM RESERVATION_ROOM rr
         JOIN ROOM rm ON rm.RoomID = rr.RoomID
@@ -1253,17 +1290,27 @@ GO
 /*
  Member      : Member 1
  Item        : Trigger
- Purpose     : Validate every room allocation on RESERVATION_ROOM
+ Purpose     : Validate every room allocation, so a room is never double-booked
  Business rule supported : "A room cannot be assigned to overlapping active stays";
-                           "Rooms taken out of service for maintenance cannot be assigned during the maintenance period";
-                           a reservation belongs to one hotel, so its room must be in that hotel
- Approach    : AFTER INSERT, UPDATE trigger. For every row that has a RoomID it checks
-               (1) the room belongs to the reservation's hotel and to the booked category,
-               (2) no other non-cancelled stay overlaps the same room,
+                           "Rooms taken out of service for maintenance cannot be assigned to reservations during the maintenance period";
+                           accessible rooms can be requested; guests may change their dates or category, but not the hotel
+ Approach    : Trigger 1, trg_ValidateRoomAssignment (RESERVATION_ROOM, AFTER INSERT, UPDATE).
+               For every saved row that has a RoomID it checks
+               (1) the room fits the booking: same hotel, booked category, and accessible if the guest asked for it,
+               (2) no other non-cancelled stay overlaps in the same room,
                (3) no maintenance period overlaps the stay.
-               The checks run only when RoomID, the dates or the booked category change, so later
-               updates such as setting ActualCheckIn are not slowed down.
+               It joins the whole "inserted" table, so a statement that saves many rows is fully checked.
+               Trigger 2, trg_ValidateReservationChange (RESERVATION, AFTER UPDATE).
+               It refuses to move a reservation to another hotel, because its rooms, its services (Member 3) and the
+               HotelID copies in CANCELLATION and NO_SHOW (Member 4) belong to the first hotel.
+               When a cancelled reservation is brought back, it saves the same RoomID again. That fires trigger 1,
+               so the two triggers do not need two copies of the checks.
+ When a room becomes free :
+               A stay holds the room until the day the guest really left, or the planned check-out date if the guest
+               has not left yet. Maintenance holds the room until it is completed. If it is not completed, the
+               expected date is used, and once that date has passed the room stays blocked until the job is closed.
  Justification : These rules compare rows of several tables, so a CHECK constraint cannot express them.
+                 A trigger also covers inserts and updates that do not go through sp_AssignAvailableRoom.
  Depends on  : RESERVATION_ROOM, RESERVATION, ROOM, ROOM_MAINTENANCE
 */
 
@@ -1277,36 +1324,45 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @Relevant BIT = 0;
-    IF UPDATE(RoomID) OR UPDATE(CheckInDate) OR UPDATE(CheckOutDate) OR UPDATE(RoomCategoryID)
-        SET @Relevant = 1;
-    IF @Relevant = 0
+    -- Other updates need no check. An actual check-in or check-out has already
+    -- happened, so recording it is never refused.
+    IF NOT (UPDATE(RoomID) OR UPDATE(CheckInDate) OR UPDATE(CheckOutDate)
+            OR UPDATE(RoomCategoryID) OR UPDATE(ReservationID)
+            OR UPDATE(RequiresAccessibleRoom))
         RETURN;
 
-    -- Only rows that have a physical room, on a reservation that is not cancelled
-    -- (a cancelled reservation no longer holds the room)
-    SELECT i.ReservationRoomID, i.ReservationID, i.RoomID, i.RoomCategoryID, i.CheckInDate, i.CheckOutDate, r.HotelID
+    -- Rows to check: a physical room is assigned and the reservation is not
+    -- cancelled (a cancelled reservation no longer holds the room).
+    -- StayEnd = the day the guest really left, or the planned check-out date
+    -- if the guest has not left yet.
+    SELECT i.ReservationRoomID, i.RoomID, i.RoomCategoryID, r.HotelID,
+           i.RequiresAccessibleRoom,
+           i.CheckInDate AS StayStart,
+           ISNULL(CAST(i.ActualCheckOut AS DATE), i.CheckOutDate) AS StayEnd
     INTO #Rows
     FROM inserted i
     JOIN RESERVATION r ON r.ReservationID = i.ReservationID
     WHERE i.RoomID IS NOT NULL
       AND r.ReservationStatus <> 'Cancelled';
 
-    -- 1. Room must belong to the reservation's hotel and to the booked category
+    -- 1. The room must fit the booking: same hotel, booked category, and
+    --    accessible if the guest asked for it
     IF EXISTS (
         SELECT 1
         FROM #Rows x
         JOIN ROOM rm ON rm.RoomID = x.RoomID
         WHERE rm.HotelID <> x.HotelID
            OR rm.RoomCategoryID <> x.RoomCategoryID
+           OR (x.RequiresAccessibleRoom = 1 AND rm.IsAccessible = 0)
     )
     BEGIN
-        RAISERROR ('Room assignment rejected: the room must be in the reservation''s hotel and in the booked room category.', 16, 1);
+        RAISERROR ('Room assignment rejected: the room must be in the reservation''s hotel and booked category, and accessible if requested.', 16, 1);
         ROLLBACK TRANSACTION;
         RETURN;
     END
 
-    -- 2. No overlapping active stay on the same room
+    -- 2. No overlapping stay in the same room
+    --    (two stays overlap when each one starts before the other one ends)
     IF EXISTS (
         SELECT 1
         FROM #Rows x
@@ -1314,8 +1370,9 @@ BEGIN
                                AND o.ReservationRoomID <> x.ReservationRoomID
         JOIN RESERVATION ro ON ro.ReservationID = o.ReservationID
         WHERE ro.ReservationStatus <> 'Cancelled'
-          AND o.CheckInDate  < x.CheckOutDate
-          AND o.CheckOutDate > x.CheckInDate
+          AND o.CheckInDate < x.StayEnd
+          AND ISNULL(CAST(o.ActualCheckOut AS DATE),
+                     o.CheckOutDate) > x.StayStart
     )
     BEGIN
         RAISERROR ('Room assignment rejected: the room already has an active stay that overlaps these dates.', 16, 1);
@@ -1323,19 +1380,66 @@ BEGIN
         RETURN;
     END
 
-    -- 3. No overlapping maintenance period (use the actual end if known, otherwise the expected end)
+    -- 3. No overlapping maintenance period
     IF EXISTS (
         SELECT 1
         FROM #Rows x
         JOIN ROOM_MAINTENANCE m ON m.RoomID = x.RoomID
-        WHERE m.MaintenanceStartDate < CAST(x.CheckOutDate AS DATETIME2)
-          AND ISNULL(m.ActualCompletionDate, m.ExpectedCompletionDate) > CAST(x.CheckInDate AS DATETIME2)
+        WHERE m.MaintenanceStartDate < CAST(x.StayEnd AS DATETIME2)
+          -- finished after the stay starts ...
+          AND (m.ActualCompletionDate > CAST(x.StayStart AS DATETIME2)
+               -- ... or still open: until the expected date, longer if overdue
+               OR (m.ActualCompletionDate IS NULL
+                   AND (m.ExpectedCompletionDate
+                            > CAST(x.StayStart AS DATETIME2)
+                        OR m.ExpectedCompletionDate < SYSDATETIME())))
     )
     BEGIN
         RAISERROR ('Room assignment rejected: the room is under maintenance during these dates.', 16, 1);
         ROLLBACK TRANSACTION;
         RETURN;
     END
+END;
+GO
+
+-- Earlier name of trigger 2
+DROP TRIGGER IF EXISTS trg_RecheckRoomsOnReservationChange;
+GO
+
+CREATE OR ALTER TRIGGER trg_ValidateReservationChange
+ON RESERVATION
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT (UPDATE(ReservationStatus) OR UPDATE(HotelID))
+        RETURN;
+
+    -- 1. A reservation stays at the hotel where it was booked
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN deleted d ON d.ReservationID = i.ReservationID
+        WHERE i.HotelID <> d.HotelID
+    )
+    BEGIN
+        RAISERROR ('Reservation change rejected: a reservation cannot be moved to another hotel.', 16, 1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END
+
+    -- 2. A cancelled reservation is brought back. Saving the same RoomID again
+    --    fires trg_ValidateRoomAssignment. If one of its checks fails, the
+    --    change to RESERVATION is rolled back as well.
+    UPDATE rr
+    SET RoomID = rr.RoomID
+    FROM RESERVATION_ROOM rr
+    JOIN inserted i ON i.ReservationID = rr.ReservationID
+    JOIN deleted  d ON d.ReservationID = i.ReservationID
+    WHERE rr.RoomID IS NOT NULL
+      AND d.ReservationStatus = 'Cancelled'
+      AND i.ReservationStatus <> 'Cancelled';
 END;
 GO
 
@@ -2170,57 +2274,71 @@ GO
 /*
  Member      : Member 1
  Item        : Optimisation Strategy
- Purpose     : Speed up the room-availability and overlap searches (M1-Q1, M1-Q4, M1-Q6, trg_ValidateRoomAssignment,
-               sp_AssignAvailableRoom)
- Approach    : Composite range index on the physical room plus the stay dates, filtered to rows that have a room,
-               and a composite index on RESERVATION for hotel + status lookups.
- Justification : The availability test asks "does this room have a stay that overlaps [in, out)?". Seeking on
-               (RoomID, CheckInDate, CheckOutDate) answers that for one room without scanning the table.
-               The filter keeps unassigned bookings (RoomID IS NULL) out of the index.
-               Reservation lookups by hotel and status (Q2, Q5, Q6) use the second index.
+ Purpose     : Speed up the room-availability search and the confirmed-reservation reports
+               (M1-Q1, M1-Q2, M1-Q5, trg_ValidateRoomAssignment, sp_AssignAvailableRoom)
+ Approach    : Filtered composite indexes. "Composite" means the index key has several columns, in the order the
+               query searches them. "Filtered" means a WHERE clause keeps only the rows these queries can ever need.
+ Justification : RESERVATION and RESERVATION_ROOM keep every past stay, so they grow for as long as the hotels run.
+                 The front desk works with the small part that is still open. An index on that part stays small and
+                 is quick to read.
+                 Trade-off: each index takes space and adds a little work to inserts and updates, and SQL Server
+                 can use a filtered index only when the query shows that it does not need the rows left out.
+ Evidence    : tests/member1_benchmark.sql, 200,000 reservations. Pages read without and with the indexes:
+               M1-Q1 71,783 -> 857, trigger overlap check 1,446 -> 3, M1-Q2 3,185 -> 682, M1-Q5 19,514 -> about 17,050.
+               The filter itself halves M1-Q2: the same indexes without a filter need 1,392 pages.
+               On the small seed data every table fits on one or two pages, so there is no visible difference there.
  Depends on  : RESERVATION_ROOM, RESERVATION
 */
 
 USE GSHG;
 GO
 
--- Required for filtered indexes (see Member 2's optimisation script)
+-- Required for filtered indexes
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
 GO
 
--- 1. Overlap search per room (filtered: only rows with an assigned room)
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes WHERE name = 'IX_RESERVATION_ROOM_Room_StayDates' AND object_id = OBJECT_ID('dbo.RESERVATION_ROOM')
-)
-BEGIN
-    CREATE NONCLUSTERED INDEX IX_RESERVATION_ROOM_Room_StayDates
-    ON dbo.RESERVATION_ROOM (RoomID, CheckInDate, CheckOutDate)
-    INCLUDE (ReservationID, RoomCategoryID)
-    WHERE RoomID IS NOT NULL;
-END
+-- 0. Clean-up: remove the two unfiltered indexes of the earlier version
+DROP INDEX IF EXISTS IX_RESERVATION_Hotel_Status    ON dbo.RESERVATION;
+DROP INDEX IF EXISTS IX_ROOM_MAINTENANCE_Room_Dates ON dbo.ROOM_MAINTENANCE;
 GO
 
--- 2. Hotel + status lookups for confirmed-reservation reports
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes WHERE name = 'IX_RESERVATION_Hotel_Status' AND object_id = OBJECT_ID('dbo.RESERVATION')
-)
-BEGIN
-    CREATE NONCLUSTERED INDEX IX_RESERVATION_Hotel_Status
-    ON dbo.RESERVATION (HotelID, ReservationStatus)
-    INCLUDE (GuestID, ReservationDate);
-END
+-- 1. Overlap search for one room (M1-Q1, the trigger and the procedure)
+--    Key: find the room first, then its stays that start before the requested
+--    check-out.
+--    Filter: a booking with no room yet cannot clash with another stay, so it
+--    is left out.
+DROP INDEX IF EXISTS IX_RESERVATION_ROOM_Room_StayDates
+    ON dbo.RESERVATION_ROOM;
+GO
+CREATE NONCLUSTERED INDEX IX_RESERVATION_ROOM_Room_StayDates
+ON dbo.RESERVATION_ROOM (RoomID, CheckInDate, CheckOutDate)
+INCLUDE (ReservationID, ActualCheckOut)
+WHERE RoomID IS NOT NULL;
 GO
 
--- 3. Maintenance overlap per room
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes WHERE name = 'IX_ROOM_MAINTENANCE_Room_Dates' AND object_id = OBJECT_ID('dbo.ROOM_MAINTENANCE')
-)
-BEGIN
-    CREATE NONCLUSTERED INDEX IX_ROOM_MAINTENANCE_Room_Dates
-    ON dbo.ROOM_MAINTENANCE (RoomID, MaintenanceStartDate)
-    INCLUDE (ExpectedCompletionDate, ActualCompletionDate);
-END
+-- 2. Confirmed reservations of one hotel (M1-Q2, M1-Q5)
+--    Filter: only confirmed reservations. Completed and cancelled ones, the
+--    large majority over time, are left out.
+DROP INDEX IF EXISTS IX_RESERVATION_Hotel_Confirmed ON dbo.RESERVATION;
+GO
+CREATE NONCLUSTERED INDEX IX_RESERVATION_Hotel_Confirmed
+ON dbo.RESERVATION (HotelID, ReservationID)
+INCLUDE (GuestID)
+WHERE ReservationStatus = 'Confirmed';
+GO
+
+-- 3. Booked rooms of those reservations (M1-Q2, M1-Q5)
+--    Filter: only lines with no actual check-out, so every completed stay is
+--    left out. ActualCheckOut is also in INCLUDE, because SQL Server did not use
+--    this index in the benchmark until the filtered column was stored in it.
+DROP INDEX IF EXISTS IX_RESERVATION_ROOM_Open_Reservation
+    ON dbo.RESERVATION_ROOM;
+GO
+CREATE NONCLUSTERED INDEX IX_RESERVATION_ROOM_Open_Reservation
+ON dbo.RESERVATION_ROOM (ReservationID, RoomCategoryID)
+INCLUDE (CheckInDate, CheckOutDate, ActualCheckOut)
+WHERE ActualCheckOut IS NULL;
 GO
 
 /* ==================== optimisation/member2_optimisation.sql ==================== */

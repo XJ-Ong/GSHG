@@ -50,7 +50,7 @@ GSHG/
 ├── triggers/                      # member-designed triggers
 ├── optimisation/                  # indexes, indexed views, etc.
 ├── queries/                       # 7 queries per member
-├── tests/                         # optional verification scripts (constraint/trigger/procedure checks)
+├── tests/                         # optional verification scripts, plus member1_benchmark.sql (index speed test)
 └── docs/                          # design write-ups
 ```
 
@@ -86,6 +86,8 @@ The database is **not** stored in Git. Only the scripts are. Everyone builds the
 Within each folder, run the five member files in member order (`member1_...` to `member5_...`) unless a script says otherwise.
 
 The `tests` folder is optional and only used to **demonstrate** that the database rules work; it is not part of building the database. Each test script is non-destructive (it rolls back or deletes every row it inserts and resets any state it changes), so it can be run and re-run against a seeded database without altering the seed data. Run tests **after** the seed data is loaded, and ideally after capturing query screenshots, so the demonstrated data matches the seed.
+
+`member1_benchmark.sql` is not a verification script. It measures Member 1's indexes in a separate database, `GSHG_BENCH`, which it creates itself. It does not touch `GSHG`. Delete `GSHG_BENCH` afterwards with the last line of the script.
 
 The database rules (constraints, procedures, triggers) depend only on the table structure, never on the data, so they are built before any data exists. The seed data is loaded last, with every rule already active.
 

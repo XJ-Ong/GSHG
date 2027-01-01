@@ -100,59 +100,166 @@ _A person who makes or stays in a reservation._
 
 **Status:** `Done`
 
+**How to read references in this section.** "§1.4, row 1.3" means row 1.3 of the assumptions table in sub-section 1.4. Queries are written in full, with the member number (M1-Q5). Rules of the business are quoted from the case study in the assignment brief.
+
+**Names.** The cards below use the brainstorm names. In the final schema `RoomAssignment` is `RESERVATION_ROOM` and `Maintenance` is `ROOM_MAINTENANCE`. `RoomAssignmentID` is `ReservationRoomID`, `Reservation.Status` is `ReservationStatus` and `Maintenance.StartDate` is `MaintenanceStartDate`.
+
 ### 1.1 Question trace
 
-Fill the last two columns for every query before drawing entities.
-
-| Q           | Query (short)                                                                                                            | Entities touched                                                    | Attributes needed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| M1-Q1 (i)   | Available rooms for a hotel, check-in, check-out, room category; exclude overlapping active reservations and maintenance | Hotel, RoomCategory, Room, RoomAssignment, Reservation, Maintenance | Room.RoomID, Room.RoomNumber, Room.HotelID, Room.RoomCategoryID; RoomCategory.CategoryName; RoomAssignment.RoomID, RoomAssignment.ReservationID; Reservation.CheckInDate, Reservation.CheckOutDate, Reservation.Status; Maintenance.RoomID, Maintenance.StartDate, Maintenance.ExpectedCompletionDate, Maintenance.ActualCompletionDate. Logic: a room is excluded if an active stay overlaps (`existing.CheckInDate < @CheckOut AND existing.CheckOutDate > @CheckIn`) or a maintenance period overlaps (see 1.4, 1.6). |
-| M1-Q2 (ii)  | Confirmed reservations at a hotel: reservation ID, guest name, room category, check-in, check-out                        | Reservation, Guest, RoomAssignment, RoomCategory                    | Reservation.ReservationID, Reservation.HotelID, Reservation.GuestID, Reservation.Status (`= 'Confirmed'`), Reservation.CheckInDate, Reservation.CheckOutDate; Guest.FirstName, Guest.LastName; RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID; RoomCategory.CategoryName. One output row per booked room (a two-room reservation shows two rows).                                                                                                                                                           |
-| M1-Q3 (iii) | Every reservation with a textual description of its status                                                               | Reservation, NoShow                                                 | Reservation.ReservationID, Reservation.Status; NoShow\.ReservationID (to describe a Cancelled reservation that was a no-show, see 1.10). Calculated: StatusDescription (searched `CASE`, see 1.11).                                                                                                                                                                                                                                                                                                                      |
-| M1-Q4 (iv)  | Most frequently booked room category at a hotel in a date range                                                          | Reservation, RoomAssignment, RoomCategory                           | Reservation.ReservationID, Reservation.HotelID, Reservation.Status (exclude `Cancelled`), Reservation.CheckInDate, Reservation.CheckOutDate; RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID; RoomCategory.CategoryName. Calculated: RoomsBooked (`COUNT(*)` per category), top result with `TOP (1) WITH TIES`. Range end passed as the day after the last day (half-open).                                                                                                                                 |
-| M1-Q5 (v)   | Confirmed reservation count by hotel and room category, with subtotals and grand total (ROLLUP/CUBE)                     | Hotel, Reservation, RoomAssignment, RoomCategory                    | Hotel.HotelID, Hotel.HotelName; Reservation.ReservationID, Reservation.HotelID, Reservation.Status (`= 'Confirmed'`: the question has no date range, so it is a snapshot of current confirmed reservations); RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID; RoomCategory.CategoryName. Calculated: ConfirmedReservations (`COUNT(DISTINCT Reservation.ReservationID)`), level labels via `GROUPING()`, `GROUP BY ROLLUP (HotelName, CategoryName)`.                                                        |
-| M1-Q6 (vi)  | Hotels with no confirmed reservations in a specified month                                                               | Hotel, Reservation                                                  | Hotel.HotelID, Hotel.HotelName; Reservation.HotelID, Reservation.Status, Reservation.CheckInDate, Reservation.CheckOutDate. Logic: `NOT EXISTS` a confirmed reservation whose stay overlaps the month (`CheckInDate < first day of next month AND CheckOutDate > first day of month`). For a past month, "confirmed" means `Status IN ('Confirmed', 'Checked In', 'Checked Out')` (see 1.7).                                                                                                                             |
-| M1-Q7 (vii) | Extra query: reservation demand                                                                                          | Hotel, Reservation, RoomAssignment                                  | Proposed query: **monthly booking demand per hotel**: room-nights booked, average booking lead time (days between booking and check-in), and month-over-month change using `LAG()`. Needs Hotel.HotelID, Hotel.HotelName; Reservation.ReservationID, Reservation.HotelID, Reservation.Status, Reservation.BookingDateTime, Reservation.CheckInDate, Reservation.CheckOutDate; RoomAssignment.ReservationID. Calculated: Nights, RoomNights, LeadTimeDays, ChangeFromPreviousMonth.                                       |
+| Q           | Query (short) | Entities touched | Attributes needed |
+| ----------- | ------------- | ---------------- | ----------------- |
+| M1-Q1 (i)   | Available rooms for a hotel, check-in, check-out, room category; exclude overlapping active reservations and maintenance | Hotel, RoomCategory, Room, RoomAssignment, Reservation, Maintenance | Hotel.HotelID, Hotel.HotelName; Room.RoomID, Room.RoomNumber, Room.FloorNumber, Room.IsAccessible, Room.HotelID, Room.RoomCategoryID; RoomCategory.CategoryName; RoomAssignment.RoomID, RoomAssignment.ReservationID, RoomAssignment.CheckInDate, RoomAssignment.CheckOutDate, RoomAssignment.ActualCheckOut; Reservation.Status; Maintenance.RoomID, Maintenance.StartDate, Maintenance.ExpectedCompletionDate, Maintenance.ActualCompletionDate. A room is left out if a stay or a maintenance period overlaps the requested dates (see §1.4, rows 1.4, 1.5 and 1.6). |
+| M1-Q2 (ii)  | Confirmed reservations at a hotel: reservation ID, guest name, room category, check-in, check-out | Reservation, Guest, RoomAssignment, RoomCategory | Reservation.ReservationID, Reservation.HotelID, Reservation.GuestID, Reservation.Status (`= 'Confirmed'`); Guest.FirstName, Guest.LastName; RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID, RoomAssignment.CheckInDate, RoomAssignment.CheckOutDate; RoomCategory.CategoryName. One output row per booked room (a two-room reservation shows two rows). |
+| M1-Q3 (iii) | Every reservation with a textual description of its status | Reservation, NoShow, Cancellation | Reservation.ReservationID, Reservation.Status; NoShow.ReservationID and Cancellation.ReservationID (to tell a no-show from a guest cancellation, see §1.4, row 1.10). Calculated: StatusDescription (`CASE`, see §1.4, row 1.11). |
+| M1-Q4 (iv)  | Most frequently booked room category at a hotel in a date range | Reservation, RoomAssignment, RoomCategory | Reservation.ReservationID, Reservation.HotelID, Reservation.Status (exclude `Cancelled`); RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID, RoomAssignment.CheckInDate; RoomCategory.CategoryName. Calculated: RoomsBooked (`COUNT(*)` per category), top result with `TOP (1) WITH TIES` (see §1.4, row 1.9). |
+| M1-Q5 (v)   | Confirmed reservation count by hotel and room category, with subtotals and grand total (ROLLUP/CUBE) | Hotel, Reservation, RoomAssignment, RoomCategory | Hotel.HotelID, Hotel.HotelName; Reservation.ReservationID, Reservation.HotelID, Reservation.Status (`= 'Confirmed'`; the question has no date range, so the count is for today); RoomAssignment.ReservationID, RoomAssignment.RoomCategoryID; RoomCategory.CategoryName. Calculated: ConfirmedReservations (`COUNT(DISTINCT Reservation.ReservationID)`, see §1.4, row 1.8), subtotals with `ROLLUP`, labels with `GROUPING()`. |
+| M1-Q6 (vi)  | Hotels with no confirmed reservations in a specified month | Hotel, Reservation, RoomAssignment | Hotel.HotelID, Hotel.HotelName; Reservation.ReservationID, Reservation.HotelID, Reservation.Status; RoomAssignment.ReservationID, RoomAssignment.CheckInDate, RoomAssignment.CheckOutDate. Logic: `NOT EXISTS` a confirmed stay that overlaps the month. "Confirmed" means `Status IN ('Confirmed', 'Checked In', 'Checked Out')` (see §1.4, row 1.7). |
+| M1-Q7 (vii) | Extra query: reservation demand | Hotel, Reservation, RoomAssignment | **Monthly booking demand per hotel**: reservations, room-nights, average lead time (days between booking and check-in) and the change from the previous month with `LAG()`. Needs Hotel.HotelID, Hotel.HotelName; Reservation.ReservationID, Reservation.HotelID, Reservation.Status, Reservation.ReservationDate; RoomAssignment.ReservationID, RoomAssignment.CheckInDate, RoomAssignment.CheckOutDate. Calculated: RoomNights, AvgLeadTimeDays, ChangeFromPreviousMonth (see §1.4, row 1.15). |
 
 ### 1.2 Entities and attributes
 
-<!-- Copy the entity card format from Section 0 for each entity. One card per entity. -->
-
 #### Entity: Hotel
 
-A hotel property within the GSHG group.
+_One hotel in the group._
 
-| Attribute | Suggested type | Key | Needed by                 | Notes                                                   |
-| --------- | -------------- | --- | ------------------------- | ------------------------------------------------------- |
-| HotelID   | INT            | PK  | M1-Q1, Q2, Q4, Q5, Q6, Q7 | Filter for "specified hotel"; grouping for Q5, Q6, Q7   |
-| HotelName | VARCHAR(100)  | -   | M1-Q5, Q6, Q7             | Display name. |
+| Attribute | Suggested type | Key | Needed by | Notes |
+| --------- | -------------- | --- | --------- | ----- |
+| HotelID   | INT            | PK  | M1-Q1, M1-Q2, M1-Q4, M1-Q5, M1-Q6, M1-Q7 | Filter for "specified hotel"; grouping for M1-Q5, M1-Q6 and M1-Q7 |
+| HotelName | VARCHAR(100)   | -   | M1-Q1, M1-Q5, M1-Q6, M1-Q7 | Display name |
+
+#### Entity: RoomCategory
+
+_One room category: Standard, Deluxe, Family or Suite._
+
+| Attribute      | Suggested type | Key | Needed by | Notes |
+| -------------- | -------------- | --- | --------- | ----- |
+| RoomCategoryID | INT            | PK  | M1-Q1, M1-Q2, M1-Q4, M1-Q5 | |
+| CategoryName   | VARCHAR(50)    | -   | M1-Q1, M1-Q2, M1-Q4, M1-Q5 | Filter for M1-Q1; grouping for M1-Q4 and M1-Q5 |
+
+#### Entity: Room
+
+_One physical room in one hotel._
+
+| Attribute      | Suggested type | Key                               | Needed by | Notes |
+| -------------- | -------------- | --------------------------------- | --------- | ----- |
+| RoomID         | INT            | PK                                | M1-Q1     | The room whose availability M1-Q1 decides |
+| HotelID        | INT            | FK -> Hotel.HotelID               | M1-Q1     | |
+| RoomCategoryID | INT            | FK -> RoomCategory.RoomCategoryID | M1-Q1     | |
+| RoomNumber     | VARCHAR(20)    | -                                 | M1-Q1     | Unique within a hotel: (HotelID, RoomNumber) is a UK |
+| FloorNumber    | INT            | -                                 | M1-Q1     | Display only |
+| IsAccessible   | BIT            | -                                 | M1-Q1     | 1 = suitable for a guest who asked for an accessible room |
+
+#### Entity: Guest
+
+_One person. Member 1 only needs the guest who made the booking._
+
+| Attribute | Suggested type | Key | Needed by | Notes |
+| --------- | -------------- | --- | --------- | ----- |
+| GuestID   | INT            | PK  | M1-Q2     | |
+| FirstName | VARCHAR(100)   | -   | M1-Q2     | |
+| LastName  | VARCHAR(100)   | -   | M1-Q2     | |
+
+#### Entity: Reservation
+
+_One booking made by one guest at one hotel, for one or more rooms._
+
+| Attribute       | Suggested type | Key                 | Needed by | Notes |
+| --------------- | -------------- | ------------------- | --------- | ----- |
+| ReservationID   | INT            | PK                  | M1-Q1 to M1-Q7 | |
+| HotelID         | INT            | FK -> Hotel.HotelID | M1-Q2, M1-Q4, M1-Q5, M1-Q6, M1-Q7 | Known before a room is assigned (see §1.4, row 1.1) |
+| GuestID         | INT            | FK -> Guest.GuestID | M1-Q2     | The guest who made the booking (see §1.4, row 1.12) |
+| ReservationDate | DATETIME2      | -                   | M1-Q7     | When the booking was made; used for the lead time |
+| Status          | VARCHAR(20)    | -                   | M1-Q1 to M1-Q7 | Pending, Confirmed, Checked In, Checked Out, Cancelled |
+
+#### Entity: RoomAssignment
+
+_One booked room within a reservation: the category that was booked and, later, the physical room._
+
+| Attribute        | Suggested type | Key                               | Needed by | Notes |
+| ---------------- | -------------- | --------------------------------- | --------- | ----- |
+| RoomAssignmentID | INT            | PK                                | M1-Q4     | One row per booked room, so counting rows counts rooms |
+| ReservationID    | INT            | FK -> Reservation.ReservationID   | M1-Q1 to M1-Q7 except M1-Q3 | |
+| RoomCategoryID   | INT            | FK -> RoomCategory.RoomCategoryID | M1-Q2, M1-Q4, M1-Q5 | Category that was booked; known from the start (see §1.4, row 1.14) |
+| RoomID           | INT            | FK -> Room.RoomID                 | M1-Q1     | Physical room; empty until one is assigned (see §1.4, row 1.3) |
+| CheckInDate      | DATE           | -                                 | M1-Q1, M1-Q2, M1-Q4, M1-Q6, M1-Q7 | Planned (see §1.4, row 1.2) |
+| CheckOutDate     | DATE           | -                                 | M1-Q1, M1-Q2, M1-Q6, M1-Q7 | Planned; the check-out day can be sold again (see §1.4, row 1.4) |
+| ActualCheckOut   | DATETIME2      | -                                 | M1-Q1     | Empty until the guest leaves; frees the room after an early check-out (see §1.4, row 1.5) |
+| Nights           | INT            | D                                 | M1-Q7     | `DATEDIFF(DAY, CheckInDate, CheckOutDate)`; not stored |
+
+#### Entity: Maintenance
+
+_One period in which a room is out of service._
+
+| Attribute              | Suggested type | Key               | Needed by | Notes |
+| ---------------------- | -------------- | ----------------- | --------- | ----- |
+| MaintenanceID          | INT            | PK                | M1-Q1     | |
+| RoomID                 | INT            | FK -> Room.RoomID | M1-Q1     | |
+| StartDate              | DATETIME2      | -                 | M1-Q1     | |
+| ExpectedCompletionDate | DATETIME2      | -                 | M1-Q1     | Used while the job is still open |
+| ActualCompletionDate   | DATETIME2      | -                 | M1-Q1     | Empty until the job is finished (see §1.4, row 1.6) |
+
+#### Entity: NoShow
+
+_One recorded no-show. Designed by Member 4; M1-Q3 only checks whether a row exists._
+
+| Attribute     | Suggested type | Key                             | Needed by | Notes |
+| ------------- | -------------- | ------------------------------- | --------- | ----- |
+| NoShowID | INT            | PK                              | M1-Q3     | |
+| ReservationID | INT            | FK -> Reservation.ReservationID | M1-Q3     | At most one row per reservation |
+
+#### Entity: Cancellation
+
+_One recorded cancellation. Designed by Member 4; M1-Q3 only checks whether a row exists._
+
+| Attribute     | Suggested type | Key                             | Needed by | Notes |
+| ------------- | -------------- | ------------------------------- | --------- | ----- |
+| CancellationID | INT            | PK                              | M1-Q3     | |
+| ReservationID | INT            | FK -> Reservation.ReservationID | M1-Q3     | At most one row per reservation |
 
 ### 1.3 Relationships
 
-| Entity A     | Relationship (verb) | Entity B       | Cardinality | Optionality                                                                | Needed by      |
-| ------------ | ------------------- | -------------- | ----------- | -------------------------------------------------------------------------- | -------------- |
-| Hotel        | receives            | Reservation    | 1 : N       | Hotel has >= 0 Reservations; Reservation belongs to exactly 1 Hotel        | M1-Q2, Q5, Q6  |
-| Reservation  | contains            | RoomAssignment | 1 : N       | Reservation has >= 1 RoomAssignment; each belongs to exactly 1 Reservation | M1-Q1, Q2, Q4  |
-| Room         | is allocated in     | RoomAssignment | 1 : N       | Room has >= 0 RoomAssignments; a RoomAssignment has 0..1 Room (until assigned) | M1-Q1       |
-| RoomCategory | classifies          | RoomAssignment | 1 : N       | RoomAssignment books exactly 1 category                                    | M1-Q2, Q4, Q5  |
-| Room         | undergoes           | Maintenance    | 1 : N       | Room has >= 0 Maintenance periods                                          | M1-Q1          |
-
+| Entity A     | Relationship (verb) | Entity B       | Cardinality | Optionality | Needed by |
+| ------------ | ------------------- | -------------- | ----------- | ----------- | --------- |
+| Hotel        | has                 | Room           | 1 : N       | Hotel has >= 0 Rooms; Room belongs to exactly 1 Hotel | M1-Q1 |
+| RoomCategory | classifies          | Room           | 1 : N       | RoomCategory has >= 0 Rooms; Room has exactly 1 category | M1-Q1 |
+| Hotel        | receives            | Reservation    | 1 : N       | Hotel has >= 0 Reservations (M1-Q6 depends on the zero case); Reservation belongs to exactly 1 Hotel | M1-Q2, M1-Q5, M1-Q6, M1-Q7 |
+| Guest        | makes               | Reservation    | 1 : N       | Guest makes >= 0 Reservations; Reservation is made by exactly 1 Guest | M1-Q2 |
+| Reservation  | contains            | RoomAssignment | 1 : N       | Reservation has >= 1 RoomAssignment; each belongs to exactly 1 Reservation | M1-Q1, M1-Q2, M1-Q4 to M1-Q7 |
+| Room         | is allocated in     | RoomAssignment | 1 : N       | Room has >= 0 RoomAssignments; a RoomAssignment has 0..1 Room (until assigned) | M1-Q1 |
+| RoomCategory | is booked in        | RoomAssignment | 1 : N       | RoomAssignment books exactly 1 category | M1-Q2, M1-Q4, M1-Q5 |
+| Room         | undergoes           | Maintenance    | 1 : N       | Room has >= 0 Maintenance periods; each belongs to exactly 1 Room | M1-Q1 |
+| Reservation  | may end in          | NoShow         | 1 : 1       | Reservation has 0 or 1 NoShow; NoShow belongs to exactly 1 Reservation | M1-Q3 |
+| Reservation  | may end in          | Cancellation   | 1 : 1       | Reservation has 0 or 1 Cancellation; Cancellation belongs to exactly 1 Reservation | M1-Q3 |
 
 ### 1.4 Assumptions and open questions
 
-| #   | Type                  | Item                                                                                    | Raised for (Q or entity) | Resolution |
-| --- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------- |
-| 1.1 | Assumption | A reservation belongs to exactly one hotel, so `Reservation.HotelID` is stored. Hotel-level reports (Q5, Q6, and Member 4's Q4 to Q6) group on the reservation directly instead of going through Room, which also works before a room is assigned. | M1-Q5, M1-Q6, Reservation | Accepted. Final schema: `RESERVATION.HotelID`. A trigger checks that an assigned room belongs to the same hotel. |
+| #    | Type       | Item | Raised for (Q or entity) | Resolution |
+| ---- | ---------- | ---- | ------------------------ | ---------- |
+| 1.1  | Assumption | A reservation belongs to exactly one hotel, so `Reservation.HotelID` is stored. Hotel-level reports (M1-Q5, M1-Q6, M4-Q6) take the hotel from the reservation instead of going through Room. This also works before a room is assigned. M4-Q4 and M4-Q5 read a copy of the hotel in `NO_SHOW` and `CANCELLATION`. | §1.2, Entity: Reservation → HotelID; M1-Q5, M1-Q6 | Accepted. Final schema: `RESERVATION.HotelID`. A trigger checks that an assigned room belongs to the same hotel, and refuses to move a reservation to another hotel. |
+| 1.2  | Assumption | Each booked room has its own check-in and check-out date, so the dates belong to RoomAssignment and not to Reservation. | §1.2, Entity: RoomAssignment → CheckInDate, CheckOutDate | Accepted. Final schema: `RESERVATION_ROOM.CheckInDate`, `CheckOutDate`. |
+| 1.3  | Assumption | A guest books a category first and gets a physical room later, so RoomID can be empty. | §1.2, Entity: RoomAssignment → RoomID; M1-Q1 | Accepted. `sp_AssignAvailableRoom` fills `RESERVATION_ROOM.RoomID`. M1-Q1 lists physical rooms, so a booking that has no room yet does not reduce the list. |
+| 1.4  | Assumption | A stay covers the nights from check-in up to, but not including, check-out. Two stays overlap when each one starts before the other one ends. A guest who checks out on the 10th and another who checks in on the 10th do not overlap. | M1-Q1, M1-Q6; case study: "A room cannot be assigned to overlapping active stays" | Accepted. The same test is used in M1-Q1, `trg_ValidateRoomAssignment` and `sp_AssignAvailableRoom`. |
+| 1.5  | Assumption | Every stay except a cancelled one holds its room. It holds the room until the day the guest really left, or the planned check-out date if the guest has not left yet. | §1.2, Entity: RoomAssignment → ActualCheckOut; M1-Q1 | Accepted. After an early check-out the remaining nights can be sold. |
+| 1.6  | Assumption | Maintenance blocks a room from its start up to and including the day it is finished. While the job is open the expected date is used. If that date has passed and the job is still open, the room stays blocked until the job is closed. | §1.2, Entity: Maintenance → ActualCompletionDate; M1-Q1; case study: rooms under maintenance cannot be assigned | Accepted. M1-Q1 now agrees with M5-Q3, which lists the same rooms as under maintenance. |
+| 1.7  | Question   | Status holds the current state only. A reservation confirmed for last month is normally Checked Out by now, so what does "confirmed" mean for a past month? | M1-Q2, M1-Q5, M1-Q6 | M1-Q2 and M1-Q5 have no date range and use `Status = 'Confirmed'`. M1-Q6 asks about a month, so it accepts Confirmed, Checked In and Checked Out. |
+| 1.8  | Assumption | M1-Q5 counts reservations, not rooms. A reservation with a Deluxe and a Suite room counts once in each category and once in the hotel subtotal, so a subtotal can be lower than the sum of its rows. | M1-Q5 | Accepted. `COUNT(DISTINCT ReservationID)`. |
+| 1.9  | Question   | Does "booked during a date range" in M1-Q4 mean the booking date, the check-in date or any night of the stay? | M1-Q4 | Check-in date, so that each booked room is counted in one period only. |
+| 1.10 | Question   | Is a no-show a sixth status? | §1.2, Entity: Reservation → Status; M1-Q3; case study: the five statuses and the no-show rule | No. The case study lists five statuses. A no-show is a Cancelled reservation with a `NO_SHOW` row. |
+| 1.11 | Assumption | M1-Q3 builds the description with `CASE` instead of a lookup table, because the text also depends on whether a NoShow or Cancellation row exists. | M1-Q3 | Accepted. |
+| 1.12 | Assumption | "Guest name" in M1-Q2 is the guest who made the booking. The people staying in the room are in Member 2's `RoomOccupant`. | M1-Q2 | Accepted. |
+| 1.13 | Question   | The booked-room entity has two names: `RoomAssignment` and `ReservationRoom`. | §1.2, Entity: RoomAssignment | Final schema: `RESERVATION_ROOM`, because the row holds the booked category before a room is assigned. |
+| 1.14 | Question   | Is RoomCategoryID on RoomAssignment redundant once a room is assigned? | §1.2, Entity: RoomAssignment → RoomCategoryID | No. It records what the guest booked, and it is needed before a room is assigned. When a room is assigned, `trg_ValidateRoomAssignment` checks that the room has the booked category. Kept on purpose. |
+| 1.15 | Assumption | M1-Q7 measures demand by check-in month and includes Pending bookings. It differs from M2-Q7, which measures the occupancy rate of one month by category and leaves Pending bookings out. | M1-Q7 | Accepted. Months with no bookings are shown as 0, so `LAG()` always compares with the month before. |
 
 ### 1.5 Ideas parking lot (optional)
 
-Free-form. Anything that is not an entity or attribute: potential constraints, procedures, triggers, optimisation ideas, query tricks, denormalisation thoughts. Tag each so it can be picked up later.
+What was built from these ideas:
 
-* `[constraint]`
-* `[procedure]`
-* `[trigger]`
-* `[optimisation]`
-* `[other]`
+* `[constraint]` Check-out after check-in, no check-out without a check-in, and only the five statuses: `constraints/member1_constraint.sql`.
+* `[procedure]` Assign the first free room to a booking, with the hotel locked before the search so that two clerks cannot get the same room: `procedures/member1_procedure.sql`.
+* `[trigger]` Reject a room that is already booked, under maintenance, in another hotel, in another category or not accessible when this was requested, refuse to move a reservation to another hotel, and check again when a cancelled reservation is brought back: `triggers/member1_trigger.sql`.
+* `[optimisation]` Filtered composite indexes on assigned rooms, confirmed reservations and booking lines with no actual check-out: `optimisation/member1_optimisation.sql`, measured in `tests/member1_benchmark.sql`.
+* `[other]` Alternative considered: one row per room per night with `UNIQUE (RoomID, StayDate)`. It would stop double booking without a trigger, but every change of dates would delete and create rows, and the hotel, category and maintenance checks would still need a trigger. Not used.
 
 <!-- SECTION 1 END -->
 
