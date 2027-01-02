@@ -81,7 +81,7 @@ PRINT '';
 PRINT 'MEMBER 4 - PROCEDURE REJECTION TESTS';
 GO
 
-PRINT '=== Reservation that does not exist (expect THROW 50001) ===';
+PRINT '=== Reservation that does not exist (expect THROW 54001) ===';
 BEGIN TRY
     EXEC usp_RecordReservationCancellation @ReservationID = 9999, @CancellationReason = 'Test';
 END TRY
@@ -90,7 +90,7 @@ BEGIN CATCH
 END CATCH;
 GO
 
-PRINT '=== Reservation 2 is already cancelled (expect THROW 50002) ===';
+PRINT '=== Reservation 2 is already cancelled (expect THROW 54002) ===';
 BEGIN TRY
     EXEC usp_RecordReservationCancellation @ReservationID = 2, @CancellationReason = 'Test';
 END TRY
@@ -99,7 +99,7 @@ BEGIN CATCH
 END CATCH;
 GO
 
-PRINT '=== Reservation 1 is Checked Out (expect THROW 50003) ===';
+PRINT '=== Reservation 1 is Checked Out (expect THROW 54003) ===';
 BEGIN TRY
     EXEC usp_RecordReservationCancellation @ReservationID = 1, @CancellationReason = 'Test';
 END TRY
@@ -108,7 +108,7 @@ BEGIN CATCH
 END CATCH;
 GO
 
-PRINT '=== Reservation 4 is a no-show (Cancelled, no cancellation row) (expect THROW 50003) ===';
+PRINT '=== Reservation 4 is a no-show (Cancelled, no cancellation row) (expect THROW 54003) ===';
 BEGIN TRY
     EXEC usp_RecordReservationCancellation @ReservationID = 4, @CancellationReason = 'Test';
 END TRY

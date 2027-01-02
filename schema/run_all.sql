@@ -1115,7 +1115,7 @@ BEGIN
             WHERE ReservationID = @ReservationID
         )
         BEGIN
-            THROW 50001, 'Reservation does not exist.', 1;
+            THROW 54001, 'Reservation does not exist.', 1;
         END;
 
         -- Check whether the reservation has already been cancelled.
@@ -1125,7 +1125,7 @@ BEGIN
             WHERE ReservationID = @ReservationID
         )
         BEGIN
-            THROW 50002, 'This reservation has already been cancelled.', 1;
+            THROW 54002, 'This reservation has already been cancelled.', 1;
         END;
 
         -- Only Pending or Confirmed reservations can be cancelled.
@@ -1136,7 +1136,7 @@ BEGIN
               AND ReservationStatus IN ('Pending', 'Confirmed')
         )
         BEGIN
-            THROW 50003, 'Only Pending or Confirmed reservations can be cancelled.', 1;
+            THROW 54003, 'Only Pending or Confirmed reservations can be cancelled.', 1;
         END;
 
         -- Insert the cancellation record.
